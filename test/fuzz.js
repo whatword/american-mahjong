@@ -19,11 +19,11 @@ for(let g=0;g<N;g++){
       const huer=ks.find(k=>r.claims[k].opts.hu);
       if(huer!==undefined){tries++;r.handle(huer,{type:'hu'});
         if(r.phase!=='over'){ // other players still pending?
-          for(const k of ks) if(!r.claims||!r.claims[k]) break; else if(!r.claims[k].resp) r.respond(k,{type:'pass'});
+          for(const k of ks) if(!r.claims||!r.claims[k]) break; else if(!r.claims[k].resp) r.respond(k,r.claims[k].opts.forced?{type:'hu'}:{type:'pass'});
           if(r.phase!=='over'){fails++;console.log('ron fail',JSON.stringify(r.seats[huer].hand),JSON.stringify(r.seats[huer].melds),r.last&&r.last.tile);}else good++;
         } else good++;
         continue;}
-      for(const k of ks) if(r.claims&&r.claims[k]&&!r.claims[k].resp){ const o=r.claims[k].opts; r.respond(k, o.pong&&Math.random()<.5?{type:'pong'}:o.chi.length&&Math.random()<.5?{type:'chi',tiles:o.chi[0]}:{type:'pass'}); }
+      for(const k of ks) if(r.claims&&r.claims[k]&&!r.claims[k].resp){ const o=r.claims[k].opts; r.respond(k, o.pong&&Math.random()<.5?{type:'pong'}:o.chi.length&&Math.random()<.5?{type:'chi',tiles:o.chi[0]}:o.forced?{type:'hu'}:{type:'pass'}); }
     } else break;
   }
   clearTimeout(r.timer);

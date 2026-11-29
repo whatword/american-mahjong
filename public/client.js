@@ -7,6 +7,7 @@ const WINDS = ['東', '南', '西', '北'];
 const $ = (id) => document.getElementById(id);
 
 let swapSel = [], swapPicks = {}, swapKey = '';
+let tingChoice = false; // 按下「聽」後：只有打出後能聽牌的牌亮起，其餘不能點
 let migiChoice = null; // 可 MIGI 時要先選：null 未選 / 'yes' / 'no'
 let ws, S = null, selected = null, tick = null; // selected: 手牌位置 (index)
 
@@ -543,9 +544,9 @@ function renderGame() {
   }
   const rel = (k) => (me + k) % 4; // k: 0 自己, 1 下家(右), 2 對家, 3 上家(左)
 
-  const specBadge = isSpectator ? '<span class="tag spectating-tag">👀 觀戰中</span>' : '';
+  const specBadge = isSpectator ? `<span class="tag spectating-tag">${S.tingViewer ? '👀 聽牌中・觀看他人手牌' : '👀 觀戰中'}</span>` : '';
   const specCountText = isSpectator && S.spectatorCount > 1 ? `<span class="opt">(${S.spectatorCount} 人觀戰)</span>` : '';
-  const backBtnText = isSpectator ? '離開觀戰' : '回大廳';
+  const backBtnText = isSpectator && !S.tingViewer ? '離開觀戰' : '回大廳';
 
   $('topbar').innerHTML = `<button id="backHallBtn" class="ghost small">${backBtnText}</button>${specBadge}<span>${S.title}</span>${specCountText}<span>第 ${S.jiang} 將 ・ ${WINDS[S.round]}風圈 ・ 第 ${S.handNo} 局</span>` +
     `<span>莊家：${S.seats[S.dealer].name}</span>` +
@@ -562,7 +563,7 @@ function renderGame() {
   };
 
   $('backHallBtn').onclick = async () => {
-    if (isSpectator) {
+    if (isSpectator && !S.tingViewer) {
       send({ type: 'leave' });
       return;
     }
@@ -585,8 +586,8 @@ function renderGame() {
     const wind = WINDS[(i - S.dealer + 4) % 4];
     if (k !== 0) {
       const seatEl = $('seat' + k);
-      seatEl.className = 'seat ' + ['', 'right', 'top', 'left'][k] + (S.phase !== 'over' && S.turn === i ? ' turn' : '') + (s.migi ? ' migi-on' : '') + (isSpectator ? ' spectator-clickable' : '');
-      if (isSpectator) {
+      seatEl.className = 'seat ' + ['', 'right', 'top', 'left'][k] + (S.phase !== 'over' && S.turn === i ? ' turn' : '') + (s.migi ? ' migi-on' : '') + (s.ting ? ' ting-on' : '') + (isSpectator || S.seats[me].ting || S.seats[me].migi ? ' spectator-clickable' : '');
+      if (isSpectator || S.seats[me].ting || S.seats[me].migi) {
         seatEl.title = `點擊切換至 ${s.name} 的視角`;
         seatEl.onclick = () => send({ type: 'switchView', seat: i });
       } else {
@@ -600,6 +601,7 @@ function renderGame() {
       nm.append(`${wind} ${s.name}${s.online ? '' : '(離線)'}${i === S.dealer ? ' 莊' : ''}`);
       if (i === S.dealer && S.streak) nm.append(' ', Object.assign(document.createElement('b'), { className: 'streak', textContent: `🔥 連${S.streak}拉${S.streak}` }));
       if (s.migi) nm.appendChild(Object.assign(document.createElement('span'), { className: 'migi-badge', textContent: 'MIGI' }));
+      if (s.ting) nm.appendChild(Object.assign(document.createElement('span'), { className: 'ting-badge', textContent: '聽' }));
       if (!s.bot && s.online) {
         const mine = i === S.you && !isSpectator;
         const tg = document.createElement('button');
@@ -698,13 +700,14 @@ function renderGame() {
   const myTurn = S.phase === 'discard' && S.turn === me && !isSpectator;
   const mm = document.createElement('div');
   $('me').classList.toggle('migi-on', !!S.seats[me].migi);
+  $('me').classList.toggle('ting-on', !!S.seats[me].ting);
   const viewingBadge = isSpectator ? '<span class="tag viewing-tag">當前視角</span>' : '';
   // 名稱下方放聽牌小燈泡 (亮起時點一下看聽牌內容)
   const lampBtns = (!isSpectator && S.ting ? '<button type="button" id="tingLamp" class="ting-lamp" title="聽牌提醒" aria-label="聽牌提醒">💡</button>' : '') +
     (!isSpectator && !S.seats[me].bot ? `<button type="button" id="eyeBtn" class="ting-lamp eye-btn${eyeOn ? ' on' : ''}" title="牌面提示（推薦／危險／安全）" aria-label="牌面提示" aria-pressed="${eyeOn}">ℹ️</button>` : '');
   const lamp = `<span class="myicons">${lampBtns}</span>`;
   mm.innerHTML = `<span class="myname"><span>${wind} ${S.seats[me].name}${viewingBadge}${me === S.dealer ? ' 莊' : ''}${me === S.dealer && S.streak ? ` <b class="streak">🔥 連${S.streak}拉${S.streak}</b>` : ''} 💰${S.scores[me]}</span>${lamp}</span>` +
-    (S.seats[me].migi ? '<span class="migi-badge">MIGI</span>' : '');
+    (S.seats[me].migi ? '<span class="migi-badge">MIGI</span>' : '') + (S.seats[me].ting ? '<span class="ting-badge">聽</span>' : '');
   const lampEl = mm.querySelector('#tingLamp');
   if (lampEl) lampEl.onclick = (ev) => { ev.stopPropagation(); tingOpen = !tingOpen; renderGame(); };
   const eyeEl = mm.querySelector('#eyeBtn');
@@ -783,6 +786,12 @@ function renderGame() {
         if (!myTurn) return;
         if (S.actions && S.actions.locked && idx !== 'drawn') return toast('MIGI 中只能打出摸進的牌');
         if (S.actions && S.actions.forbid && S.actions.forbid.includes(t)) return toast(`剛吃碰完，不能馬上打出 ${tileName(t)}`);
+        if (tingChoice) {
+          if (!(S.actions && S.actions.ting && S.actions.ting.includes(t))) return toast('打出這張後沒有聽牌');
+          if (selected === idx) { selected = null; tingChoice = false; send({ type: 'discard', tile: t, ting: true }); }
+          else { selected = idx; renderGame(); }
+          return;
+        }
         const mo = S.actions && S.actions.migi && S.actions.migi.length ? S.actions.migi : null;
         if (mo && migiChoice == null) return toast('請先選擇要不要 MIGI');
         if (mo && migiChoice === 'yes' && !mo.includes(t)) return toast('打出這張後沒有聽牌，不能 MIGI');
@@ -807,7 +816,9 @@ function renderGame() {
   const migiOpts = myTurn && S.actions && S.actions.migi && S.actions.migi.length ? S.actions.migi : null;
   if (!migiOpts) migiChoice = null;
   const locked = myTurn && S.actions && S.actions.locked ? ' locked' : '';
-  const migiDim = (t) => (migiOpts && (migiChoice == null || (migiChoice === 'yes' && !migiOpts.includes(t))) ? ' locked' : '');
+  const tingOpts = myTurn && S.actions && S.actions.ting && S.actions.ting.length ? S.actions.ting : null;
+  if (!tingOpts) tingChoice = false;
+  const migiDim = (t) => tingChoice ? (tingOpts.includes(t) ? '' : ' locked') : (migiOpts && (migiChoice == null || (migiChoice === 'yes' && !migiOpts.includes(t))) ? ' locked' : '');
   // 剛吃/碰完，不能馬上打出的牌 (變暗、不能點)
   const forbid = new Set(myTurn && S.actions && S.actions.forbid ? S.actions.forbid : []);
   // 剛換進來的牌加上「換」標記 (同樣的牌換進幾張就標幾張)
@@ -819,7 +830,7 @@ function renderGame() {
   patchChildren(handEl, [...hand.childNodes]);
   // 有選牌時，其他牌稍微變暗，讓選到的牌更突出
   handEl.classList.toggle('has-sel', !isSpectator && !!handEl.querySelector('.tile.sel'));
-  if (!myTurn) { selected = null; migiChoice = null; }
+  if (!myTurn) { selected = null; migiChoice = null; tingChoice = false; }
 
   renderTing(myTurn);
   renderActions();
@@ -937,12 +948,12 @@ function renderActions() {
 }
 
 function renderActionsInto(box) {
-  if (S.spectating) {
+  if (S.spectating || (S.seats[S.you] && (S.seats[S.you].ting || S.seats[S.you].migi) && S.phase !== 'over')) {
     const bar = document.createElement('div');
     bar.className = 'spectator-bar';
     const lbl = document.createElement('span');
     lbl.className = 'spec-lbl';
-    lbl.textContent = '👀 觀看視角：';
+    lbl.textContent = S.spectating && !S.tingViewer ? '👀 觀看視角：' : '👀 聽牌／MIGI 中，可看他人手牌：';
     bar.appendChild(lbl);
     for (let i = 0; i < 4; i++) {
       const s = S.seats[i];
@@ -1015,46 +1026,52 @@ function renderActionsInto(box) {
       roundBtn(row, '吃', 'chi', false);
       roundBtn(row, '碰', 'pong', false);
       roundBtn(row, '槓', 'kong', false);
+      roundBtn(row, '聽', 'ting', false);
       roundBtn(row, '自摸', 'hu zimo', true, () => send({ type: 'hu' }));
       roundBtn(row, '過', 'pass', false);
       box.appendChild(row);
       return;
     }
     if (a.locked) {
-      box.appendChild(Object.assign(document.createElement('span'), { className: 'hint', textContent: 'MIGI 中：點兩下摸進的牌打出' }));
+      box.appendChild(Object.assign(document.createElement('span'), { className: 'hint', textContent: '聽牌／MIGI 中：自動摸打，能胡就自動胡' }));
       return;
     }
     if (a.migi && a.migi.length) {
       const row = document.createElement('div');
       row.className = 'claimbtns';
       if (migiChoice == null) {
-        roundBtn(row, 'MIGI', 'migi', true, () => { migiChoice = 'yes'; selected = null; renderGame(); });
+        roundBtn(row, 'MIGI', 'migi', true, () => { migiChoice = 'yes'; tingChoice = false; selected = null; renderGame(); });
         roundBtn(row, '不 MIGI', 'pass swapno', true, () => { migiChoice = 'no'; selected = null; renderGame(); });
         box.appendChild(row);
         box.appendChild(Object.assign(document.createElement('span'), { className: 'hint', textContent: '可以 MIGI！請先選擇，再打牌' }));
+        return;
       } else if (migiChoice === 'yes') {
         roundBtn(row, '取消', 'pass swapno', true, () => { migiChoice = null; selected = null; renderGame(); });
         box.appendChild(row);
         box.appendChild(Object.assign(document.createElement('span'), { className: 'hint', textContent: 'MIGI：點兩下亮著的牌打出' }));
+        return;
       }
+      // migiChoice === 'no'：繼續顯示一般的出牌按鈕
     }
     // 暗槓、加槓：一樣用吃碰槓胡過五個按鈕，有得槓時「槓」亮起來。多種槓法時點「槓」展開選擇框
     const kongs = [...a.angang.map((t) => ({ type: 'angang', tile: t })), ...a.jiagang.map((t) => ({ type: 'jiagang', tile: t }))];
-    if (kongs.length) {
+    const tingList = a.ting || [];
+    if (kongs.length || tingList.length) {
       const row = document.createElement('div');
       row.className = 'claimbtns';
       // 連續槓：按鈕外觀相同但槓的牌不同時，不能沿用舊按鈕 (舊的點擊會送出上一次的槓)
-      row.dataset.kongs = kongs.map((k) => `${k.type}:${k.tile}`).join(',');
-      const doKong = (k) => { kongPick = false; send({ type: k.type, tile: k.tile }); };
+      row.dataset.kongs = tingList.length + '|' + kongs.map((k) => `${k.type}:${k.tile}`).join(',');
+      const doKong = (k) => { kongPick = false; tingChoice = false; send({ type: k.type, tile: k.tile }); };
       roundBtn(row, '吃', 'chi', false);
       roundBtn(row, '碰', 'pong', false);
-      roundBtn(row, '槓', 'kong', true, () => {
+      roundBtn(row, '槓', 'kong', kongs.length > 0, kongs.length > 0 ? () => {
         if (kongs.length === 1) doKong(kongs[0]);
-        else { kongPick = !kongPick; renderGame(); }
-      }, kongPick);
+        else { kongPick = !kongPick; tingChoice = false; renderGame(); }
+      } : null, kongPick);
+      roundBtn(row, '聽', 'ting', tingList.length > 0, () => { tingChoice = !tingChoice; migiChoice = null; kongPick = false; selected = null; renderGame(); }, tingChoice);
       roundBtn(row, '胡', 'hu', false);
       roundBtn(row, '過', 'pass', false);
-      if (kongPick && kongs.length > 1) {
+      if (kongPick && kongs.length > 1 && !tingChoice) {
         const pick = document.createElement('div');
         pick.className = 'claimpick';
         kongs.forEach((k) => {
@@ -1071,7 +1088,7 @@ function renderActionsInto(box) {
     }
     if (box.children.length === 1) {
       const tingTip = S.ting && S.ting.byDiscard ? '・▲ 打出就聽牌，點選看聽什麼' : '';
-      box.insertAdjacentHTML('beforeend', `<span class="hint">點兩下打出${tingTip}</span>`);
+      box.insertAdjacentHTML('beforeend', `<span class="hint">${tingChoice ? '聽：點兩下亮著的牌打出，之後自動摸打' : '點兩下打出' + tingTip}</span>`);
     }
   } else if (S.phase === 'claim' && S.claim && !S.claim.resp) {
     const o = S.claim.opts;
@@ -1104,12 +1121,13 @@ function renderActionsInto(box) {
     } else {
       round('碰', 'pong', !!o.pong, () => done({ type: 'pong' }));
       round('槓', 'kong', !!o.kong, () => done({ type: 'kong' }));
+      round('聽', 'ting', false);
       round('胡', 'hu', !!o.hu, () => done({ type: 'hu' }));
     }
     // 可以胡別人的牌時，不胡就是「過水」
     round(o.hu ? '過水' : '過', 'pass' + (o.hu ? ' guoshui' : ''), !o.forced, () => done({ type: 'pass' }));
     box.appendChild(row);
-    if (o.forced) box.appendChild(Object.assign(document.createElement('span'), { className: 'hint', textContent: 'MIGI 中必須胡牌' }));
+    if (o.forced) box.appendChild(Object.assign(document.createElement('span'), { className: 'hint', textContent: '已聽牌／MIGI，必須胡牌' }));
   } else if (S.phase === 'claim' && S.claim && S.claim.resp) {
     box.innerHTML = '<span class="hint">已選擇，等待其他玩家…</span>';
   }
@@ -1310,7 +1328,7 @@ function showSay(m) {
   const win = ['hu', 'zimo', 'rob', 'special'].includes(m.kind);
   const call = ['pong', 'chi', 'kong'].includes(m.kind);
   const el = document.createElement('div');
-  el.className = 'say ' + (win ? 'say-win' : call ? 'say-call' : m.kind === 'migi' ? 'say-migibox' : m.kind === 'chat' ? 'say-chat' : 'say-discard') + ' from' + k + (fromSpec ? ' inside' : '');
+  el.className = 'say ' + (win ? 'say-win' : call ? 'say-call' : m.kind === 'migi' || m.kind === 'ting' ? 'say-migibox' : m.kind === 'chat' ? 'say-chat' : 'say-discard') + ' from' + k + (fromSpec ? ' inside' : '');
   const name = document.createElement('span');
   name.className = 'say-name';
   name.textContent = m.kind === 'chat' && m.name ? m.name : S.seats[m.seat] ? S.seats[m.seat].name : '';
@@ -1319,11 +1337,21 @@ function showSay(m) {
   line.className = 'say-line';
   if (m.kind === 'chat') {
     line.textContent = m.text || '';
-  } else if (m.kind === 'discard' || m.kind === 'migi') {
-    if (m.kind === 'migi') line.appendChild(Object.assign(document.createElement('b'), { className: 'say-migi', textContent: 'MIGI！' }));
-    if (m.tile != null) {
-      line.appendChild(tileEl(m.tile, 'sm'));
-      line.append(tileName(m.tile));
+  } else if (m.kind === 'discard' || m.kind === 'migi' || m.kind === 'ting') {
+    if (m.kind === 'migi' || m.kind === 'ting') {
+      line.appendChild(Object.assign(document.createElement('b'), { className: 'say-migi', textContent: m.kind === 'ting' ? '聽牌！' : 'MIGI！' }));
+      if (m.tile != null) {
+        const tileRow = document.createElement('div');
+        tileRow.className = 'say-tile-row';
+        tileRow.appendChild(tileEl(m.tile, 'sm'));
+        tileRow.append(' ' + tileName(m.tile));
+        line.appendChild(tileRow);
+      }
+    } else {
+      if (m.tile != null) {
+        line.appendChild(tileEl(m.tile, 'sm'));
+        line.append(tileName(m.tile));
+      }
     }
   } else {
     line.append(m.kind === 'special' ? `${m.text}！` : SAY_TEXT[m.kind] || '');
@@ -1336,7 +1364,7 @@ function showSay(m) {
   sayEls[m.seat] = el;
   $('sayLayer').appendChild(el);
   placeSay(el, anchor, k);
-  setTimeout(() => { el.classList.add('out'); setTimeout(() => { el.remove(); if (sayEls[m.seat] === el) delete sayEls[m.seat]; }, 250); }, win ? 2200 : m.kind === 'chat' ? 3000 : call || m.kind === 'migi' ? 1600 : 1300);
+  setTimeout(() => { el.classList.add('out'); setTimeout(() => { el.remove(); if (sayEls[m.seat] === el) delete sayEls[m.seat]; }, 250); }, win ? 2200 : m.kind === 'chat' ? 3000 : call || m.kind === 'migi' || m.kind === 'ting' ? 1600 : 1300);
 }
 
 // ---------- 自摸特效 ----------
@@ -1484,6 +1512,7 @@ function speak(text, seat = 0, force = false) {
 function speakSay(m) {
   if (!voiceOn) return;
   const text = m.kind === 'discard' ? tileName(m.tile)
+    : m.kind === 'ting' ? (m.tile != null ? `聽，${tileName(m.tile)}` : '聽')
     : m.kind === 'migi' ? (m.tile != null ? `MIGI，${tileName(m.tile)}` : 'MIGI')
       : m.kind === 'special' ? m.text
         : ({ pong: '碰', chi: '吃', kong: '槓', hu: '胡', zimo: '自摸', rob: '搶槓' })[m.kind];

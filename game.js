@@ -119,7 +119,7 @@ const MIGI_TAI = 8;
 // selfDraw, winTile, kongDraw, haidi
 // 回傳 {tai, items:[{name,tai}]} 或 null (不能胡)；莊家/連莊台由結算時另外加計
 function evaluate(ctx) {
-  const { hand, melds, flowers, seatWind, roundWind, selfDraw, winTile, kongDraw, haidi, migi, robKong } = ctx;
+  const { hand, melds, flowers, seatWind, roundWind, selfDraw, winTile, kongDraw, haidi, migi, ting, robKong } = ctx;
   const decomps = winDecomps(hand, melds.length);
   const candidates = [];
 
@@ -138,6 +138,7 @@ function evaluate(ctx) {
   if (kongDraw && selfDraw) add(base, '槓上開花', 1);
   if (robKong) add(base, '搶槓', 1);
   if (migi) add(base, 'MIGI', MIGI_TAI);
+  else if (ting) add(base, '聽牌', 1); // 選擇聽牌 +1 台 (MIGI 不另加)
   // 獨聽：去掉胡的那張後，牌理上只聽這一張 (全求人/半求人不重複計)
   let lone = false;
   if (!(melds.length === 5 && open.length === 5)) {

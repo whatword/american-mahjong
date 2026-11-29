@@ -2750,6 +2750,13 @@ button.danger {
   margin-bottom: min(32px, 4.5vh);
 }
 
+/* 提示文字換到按鈕下方，獨佔一行置中 */
+#actions .hint {
+  width: 100%;
+  text-align: center;
+  margin-top: 2px;
+}
+
 /* ---------- 聽牌小燈泡 (在名稱下方) ---------- */
 .myname {
   display: inline-flex;
@@ -2842,12 +2849,14 @@ button.danger {
   opacity: 1;
 }
 
-/* 自摸／過水 字比較多：按鈕變寬；胡和過之間拉開距離避免按錯 */
+/* 自摸／過水 字比較多：按鈕變寬但高度對齊單字按鈕 */
 #actions button.rbtn.zimo,
 #actions button.rbtn.guoshui {
   width: auto;
-  min-width: 1em;
-  padding: 0 .3em;
+  height: 40px;
+  font-size: 20px;
+  min-width: 40px;
+  padding: 0 .4em;
 }
 
 #actions button.rbtn.hu.ready + button.rbtn.pass {
@@ -2856,6 +2865,11 @@ button.danger {
 
 @media (max-width: 900px) {
   #actions button.rbtn.hu.ready + button.rbtn.pass { margin-left: 20px; }
+  #actions button.rbtn.zimo,
+  #actions button.rbtn.guoshui { height: 26px; font-size: 14px; min-width: 26px; }
+  #actions button.rbtn.migi,
+  #actions button.rbtn.swap,
+  #actions button.rbtn.swapno { height: 26px; font-size: 14px; min-width: 26px; }
 }
 
 /* 預留吃碰槓胡過按鈕列的空間，按鈕出現／消失時畫面不會伸縮 */
@@ -2898,26 +2912,20 @@ button.danger {
   cursor: pointer;
 }
 
-/* 換／不換：寬度隨文字 */
+/* MIGI／摸／不摸：寬度隨文字，高度對齊單字按鈕 */
+#actions button.rbtn.migi,
 #actions button.rbtn.swap,
 #actions button.rbtn.swapno {
   width: auto;
-  min-width: 1em;
+  height: 40px;
+  font-size: 20px;
+  min-width: 40px;
   padding: 0 .35em;
 }
 
 #actions button.rbtn.swap.ready {
   background: #2563eb;
   color: #fff;
-}
-
-/* MIGI／摸／不摸：寬度隨文字 */
-#actions button.rbtn.migi,
-#actions button.rbtn.swap,
-#actions button.rbtn.swapno {
-  width: auto;
-  min-width: 1em;
-  padding: 0 .35em;
 }
 
 /* 換／不換、摸／不摸：兩顆按鈕中間隔開一點 */
@@ -2944,6 +2952,9 @@ button.danger {
 .say-migibox .say-line {
   font-size: 30px;
   color: #fff;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
 }
 
 .say-migibox .say-migi {
@@ -2951,6 +2962,15 @@ button.danger {
   font-size: 44px;
   letter-spacing: 3px;
   text-shadow: 0 2px 0 #4a1d63;
+}
+
+.say-tile-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 18px;
+  color: #fff;
+  opacity: 0.9;
 }
 
 .seat.migi-on,
@@ -3024,4 +3044,36 @@ button.danger {
     font-size: 16px;
     padding: 6px 12px;
   }
+}
+
+/* 聽：按鈕、已聽牌玩家的框與標籤 (已聽牌的玩家可以看其他人的手牌) */
+#actions button.rbtn.ting.ready {
+  background: #1abc9c;
+  color: #fff;
+  border-color: #c8f5ea;
+  box-shadow: 0 0 .5em #1abc9caa;
+}
+.ting-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 12px;
+  background: #1abc9c;
+  color: #fff;
+  border: 2px solid #ffd479;
+  border-radius: 10px;
+  font-size: 16px;
+  font-weight: bold;
+  box-shadow: 0 0 10px #1abc9c;
+  animation: ting-pulse 1.2s ease-in-out infinite;
+}
+.seat.ting-on,
+#me.ting-on {
+  box-shadow: 0 0 0 3px #1abc9c, 0 0 18px 4px #1abc9caa;
+  animation: ting-glow 1.6s ease-in-out infinite;
+}
+@keyframes ting-glow {
+  50% { box-shadow: 0 0 0 3px #7ff0d6, 0 0 28px 8px #1abc9c; }
+}
+@keyframes ting-pulse {
+  50% { transform: scale(1.12); }
 }
