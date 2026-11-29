@@ -1424,7 +1424,7 @@ function hallList(email) {
 }
 
 function sendHall(ws) {
-  send(ws, { type: 'hall', rooms: hallList(ws.user.email), max: MAX_ROOMS, me: ws.user, board: Stats.board(ws.user.email), achievements: Stats.ACHIEVEMENTS });
+  send(ws, { type: 'hall', rooms: hallList(ws.user.email), max: MAX_ROOMS, me: ws.user, board: Stats.board(ws.user.email), taiBoard: Stats.taiLeaderboard(ws.user.email), achievements: Stats.ACHIEVEMENTS });
 }
 
 // 房間有變動時，更新所有在大廳的玩家畫面 (同一輪事件只送一次)

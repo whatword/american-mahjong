@@ -153,6 +153,7 @@ function renderHall() {
   $('hallCount').textContent = `房間 ${hall.rooms.length} / ${hall.max}`;
   renderBoard(hall.board || []);
   renderMe(hall.board || [], hall.achievements || []);
+  renderTaiBoard(hall.taiBoard || []);
   $('createBtn').disabled = hall.rooms.length >= hall.max;
   if (!hall.rooms.length) {
     list.innerHTML = '<p class="hint">目前沒有房間，按「開新房間」建立一桌。</p>';
@@ -195,13 +196,10 @@ const pctText = (r) => (r == null ? '—' : (r * 100).toFixed(1) + '%');
 // 真人顯示「暱稱(email)」，暱稱為該 email 最新登入時的暱稱
 const who = (p) => `${p.bot ? '🤖 ' : ''}${escapeHtml(p.name)}${p.email ? `<span class="em">(${escapeHtml(p.email)})</span>` : ''}${p.you ? '（你）' : ''}`;
 
-function renderBoard(list) {
-  const podium = $('podium');
-  const rest = $('rankList');
+function renderPodium(podium, list, bodyHtml, onSelect, emptyText) {
   podium.innerHTML = '';
-  rest.innerHTML = '';
   if (!list.length) {
-    podium.innerHTML = '<p class="hint">還沒有任何戰績，打完一局後就會出現。</p>';
+    podium.innerHTML = `<p class="hint">${emptyText}</p>`;
     return;
   }
   // 頒獎台：第二名在左、第一名在中間最高、第三名在右
@@ -212,12 +210,24 @@ function renderBoard(list) {
     col.className = `pcol r${rank + 1}`;
     if (p) {
       col.innerHTML = `<div class="pcard${p.you ? ' you' : ''}"><div class="medal">${medals[rank]}</div>` +
-        `<div class="pname">${who(p)}</div><div class="pmoney ${p.money >= 0 ? 'pos' : 'neg'}">${money(p.money)}</div>${split(p)}</div>` +
+        `<div class="pname">${who(p)}</div>${bodyHtml(p)}</div>` +
         `<div class="step">${rank + 1}</div>`;
-      col.querySelector('.pcard').onclick = () => showStats(p, rank + 1);
+      col.querySelector('.pcard').onclick = () => onSelect(p, rank + 1);
     } else col.innerHTML = '<div class="pcard empty"></div><div class="step"></div>';
     podium.appendChild(col);
   }
+}
+
+function renderBoard(list) {
+  const rest = $('rankList');
+  rest.innerHTML = '';
+  renderPodium(
+    $('podium'),
+    list,
+    (p) => `<div class="pmoney ${p.money >= 0 ? 'pos' : 'neg'}">${money(p.money)}</div>${split(p)}`,
+    showStats,
+    '還沒有任何戰績，打完一局後就會出現。',
+  );
   list.slice(3).forEach((p, k) => {
     const row = document.createElement('div');
     row.className = 'rankrow' + (p.you ? ' you' : '');
@@ -239,6 +249,7 @@ function statGridHtml(p) {
       <div><span>跟電腦勝率</span><b>${vs(p.vsBot)}</b></div>
       <div><span>自摸次數</span><b>${p.selfDraws}</b></div>
       <div><span>放槍次數</span><b>${p.dealIns}</b></div>
+      <div><span>最高台數</span><b>${p.maxTai || 0} 台</b></div>
     </div>`;
 }
 
@@ -260,10 +271,12 @@ let hallTab = 'board';
 function setHallTab(t) {
   hallTab = t;
   $('boardPane').classList.toggle('hidden', t !== 'board');
+  $('taiPane').classList.toggle('hidden', t !== 'tai');
   $('mePane').classList.toggle('hidden', t !== 'me');
   $('achPane').classList.toggle('hidden', t !== 'ach');
   $('colPane').classList.toggle('hidden', t !== 'col');
   $('tabBoard').classList.toggle('active', t === 'board');
+  $('tabTai').classList.toggle('active', t === 'tai');
   $('tabMe').classList.toggle('active', t === 'me');
   $('tabAch').classList.toggle('active', t === 'ach');
   $('tabCol').classList.toggle('active', t === 'col');
@@ -338,9 +351,49 @@ function renderRadar(data) {
   });
 }
 $('tabBoard').onclick = () => setHallTab('board');
+$('tabTai').onclick = () => setHallTab('tai');
 $('tabMe').onclick = () => setHallTab('me');
 $('tabAch').onclick = () => setHallTab('ach');
 $('tabCol').onclick = () => setHallTab('col');
+
+// ---------- 台數排行榜 ----------
+function renderTaiBoard(list) {
+  const box = $('taiList');
+  box.innerHTML = '';
+  renderPodium(
+    $('taiPodium'),
+    list,
+    (p) => `<div class="pmoney ptai">${p.maxTai} 台</div>`,
+    showTaiStats,
+    '還沒有紀錄，胡牌後就會出現。',
+  );
+  list.slice(3).forEach((p, k) => {
+    const row = document.createElement('div');
+    row.className = 'tairow' + (p.you ? ' you' : '');
+    row.innerHTML =
+      `<span class="tairk">${k + 4}</span>` +
+      `<span class="tainm">${who(p)}</span>` +
+      `<span class="taitai">${p.maxTai} 台</span>`;
+    row.onclick = () => showTaiStats(p, k + 4);
+    box.appendChild(row);
+  });
+}
+
+function showTaiStats(p, rank) {
+  const m = $('statModal');
+  const rows = p.maxTaiItems.length
+    ? p.maxTaiItems.map((it) => `<div><span>${escapeHtml(it.name)}</span><b>${it.tai} 台</b></div>`).join('')
+    : '<p class="hint">沒有牌型細節（歷史資料）。</p>';
+  m.innerHTML = `<div class="box">
+    <h2>第 ${rank} 名　${who(p)}</h2>
+    <p class="taibig">🔥 ${p.maxTai} 台</p>
+    <div class="statgrid">${rows}</div>
+    <button id="statClose">關閉</button>
+  </div>`;
+  m.classList.remove('hidden');
+  $('statClose').onclick = () => m.classList.add('hidden');
+  m.onclick = (e) => { if (e.target === m) m.classList.add('hidden'); };
+}
 
 // 打牌習慣：向伺服器要檔案，收到後用 Blob 觸發瀏覽器下載
 $('habitMd').onclick = () => send({ type: 'habitExport', fmt: 'md' });

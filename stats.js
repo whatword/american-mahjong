@@ -81,7 +81,7 @@ function entry(seat) {
   if (!db[key]) {
     db[key] = {
       name: seat.name, bot: !!seat.bot, money: 0, moneyVsHuman: 0, moneyVsBot: 0, hands: 0, wins: 0, selfDraws: 0, dealIns: 0,
-      vsHuman: { w: 0, l: 0 }, vsBot: { w: 0, l: 0 }, ach: {},
+      vsHuman: { w: 0, l: 0 }, vsBot: { w: 0, l: 0 }, ach: {}, maxTai: 0,
     };
   }
   db[key].name = seat.name; // 暱稱以最新的為準
@@ -99,6 +99,21 @@ function recordHand(seats, result) {
     if (we) {
       we.wins++;
       if (result.selfDraw) we.selfDraws++;
+      const tai = result.tai || 0;
+      const items = (result.items || []).map((it) => ({ name: it.name, tai: it.tai }));
+      if (tai > 0) {
+        if (!Array.isArray(we.taiRecords)) {
+          we.taiRecords = (we.maxTai || 0) > 0 ? [{ tai: we.maxTai, items: we.maxTaiItems || [] }] : [];
+        }
+        we.taiRecords.push({ tai, items });
+        we.taiRecords.sort((a, b) => b.tai - a.tai);
+        if (we.taiRecords.length > 10) we.taiRecords.length = 10;
+      }
+      // 最高台數：同時記錄當時的牌型細節
+      if (tai > (we.maxTai || 0)) {
+        we.maxTai = tai;
+        we.maxTaiItems = items;
+      }
       // 成就：這一局胡牌的牌型 (每種牌型每局只算一次)
       if (!we.ach) we.ach = {};
       const got = new Set();
@@ -144,6 +159,7 @@ function board(myEmail) {
     wins: e.wins,
     selfDraws: e.selfDraws,
     dealIns: e.dealIns,
+    maxTai: e.maxTai || 0,
     ach: e.ach || {},
     tiles: e.tiles || {},
     winRate: rate(e.wins, e.hands),
@@ -152,6 +168,30 @@ function board(myEmail) {
   }));
   list.sort((a, b) => b.money - a.money || b.wins - a.wins || a.name.localeCompare(b.name));
   return list;
+}
+
+// 台數排行榜：所有單局胡牌紀錄依台數降冪取前 10（同一玩家可重複上榜），每筆含牌型細節
+function taiLeaderboard(myEmail) {
+  const list = [];
+  for (const [key, e] of Object.entries(db)) {
+    const records = Array.isArray(e.taiRecords)
+      ? e.taiRecords
+      : ((e.maxTai || 0) > 0 ? [{ tai: e.maxTai, items: e.maxTaiItems || [] }] : []);
+    for (const r of records) {
+      if (!((r.tai || 0) > 0)) continue;
+      list.push({
+        you: key === 'u:' + myEmail,
+        name: e.name,
+        email: key.startsWith('u:') ? key.slice(2) : null,
+        bot: e.bot,
+        maxTai: r.tai,
+        maxTaiItems: r.items || [],
+      });
+    }
+  }
+  return list
+    .sort((a, b) => b.maxTai - a.maxTai || a.name.localeCompare(b.name))
+    .slice(0, 10);
 }
 
 // 登入時更新暱稱：計分板以該 email 最新登入的暱稱顯示 (還沒有戰績就不建立)
@@ -163,4 +203,4 @@ function rename(email, name) {
 function reset() { db = {}; }
 
 load();
-module.exports = { ACHIEVEMENTS, recordHand, board, rename, flush, reset, FILE };
+module.exports = { ACHIEVEMENTS, recordHand, board, taiLeaderboard, rename, flush, reset, FILE };

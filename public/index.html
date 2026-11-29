@@ -35,6 +35,7 @@
   <div class="boardsec">
     <div class="tabs" role="tablist">
       <button id="tabBoard" type="button" class="tab active" role="tab">🏆 計分板</button>
+      <button id="tabTai" type="button" class="tab" role="tab">🔥 台數榜</button>
       <button id="tabMe" type="button" class="tab" role="tab">👤 個人化</button>
       <button id="tabAch" type="button" class="tab" role="tab">🏅 成就</button>
       <button id="tabCol" type="button" class="tab" role="tab">🀄 收藏</button>
@@ -65,6 +66,11 @@
     <div id="colPane" class="hidden">
       <p class="hint">用哪一張牌胡牌，就會收藏那張牌（不含花牌）。自摸、放槍胡都算，點亮的牌右下角是胡過的次數。</p>
       <div id="colList"></div>
+    </div>
+    <div id="taiPane" class="hidden">
+      <p class="hint">依單局胡牌台數排名，前十名（含電腦，同一玩家可重複上榜），點選可查看當時的牌型細節。</p>
+      <div id="taiPodium"></div>
+      <div id="taiList"></div>
     </div>
   </div>
 </div>

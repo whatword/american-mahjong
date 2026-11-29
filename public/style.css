@@ -769,7 +769,7 @@ button.small {
 }
 
 /* ---------- 計分板 ---------- */
-#podium {
+#podium, #taiPodium {
   display: flex;
   justify-content: center;
   align-items: flex-end;
@@ -1418,7 +1418,7 @@ button,
     gap: 8px;
   }
 
-  #podium {
+  #podium, #taiPodium {
     gap: 6px;
     margin-top: 30px;
   }
@@ -3076,4 +3076,55 @@ button.danger {
 }
 @keyframes ting-pulse {
   50% { transform: scale(1.12); }
+}
+
+/* ---------- 台數排行榜 ---------- */
+#taiList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tairow {
+  display: grid;
+  grid-template-columns: 48px 1fr auto;
+  align-items: center;
+  padding: 10px 14px;
+  background: #0a2a1c;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 16px;
+  border: 2px solid transparent;
+}
+
+.tairow:hover {
+  background: #0e3a26;
+}
+
+.tairow.you {
+  border-color: #f4c542;
+}
+
+.tairow .tairk {
+  color: #9c9;
+  font-weight: bold;
+}
+
+.pcard .ptai {
+  color: #f87c3f;
+}
+
+.tairow .taitai {
+  font-size: 20px;
+  font-weight: bold;
+  color: #f87c3f;
+  white-space: nowrap;
+}
+
+.taibig {
+  font-size: 28px;
+  font-weight: bold;
+  color: #f87c3f;
+  margin: 0 0 14px;
+  text-align: center;
 }
