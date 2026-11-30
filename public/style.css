@@ -1153,6 +1153,12 @@ button.small {
   color: #c58df0;
 }
 
+#myHand .tile.yanable::after {
+  content: '👁️';
+  top: -20px;
+  font-size: 16px;
+}
+
 /* ================= RWD：平板與手機 ================= */
 .hcount {
   display: none;

@@ -90,7 +90,7 @@ class Room {
   }
 
   // ----- 座位管理 -----
-  isAuto(i) { const s = this.seats[i]; return !!s && (s.bot || !s.ws || !!s.auto || !!s.ting || !!s.migi); } // 聽牌／MIGI 後自動摸打
+  isAuto(i) { const s = this.seats[i]; return !!s && (s.bot || !s.ws || !!s.auto || !!s.yan || !!s.migi); } // 眼牌／MIGI 後自動摸打
   humanCount() { return this.seats.filter((s) => s && !s.bot && s.ws).length; }
   host() { return this.seats.findIndex((s) => s && !s.bot && s.ws); }
 
@@ -226,7 +226,7 @@ class Room {
     this.dice = null;
     this.breakInfo = null;
     this.wall = [];
-    for (const s of this.seats) { s.hand = []; s.melds = []; s.flowers = []; s.discards = []; s.drawn = null; s.cover = null; s.migi = false; s.ting = false; s.viewSeat = null; }
+    for (const s of this.seats) { s.hand = []; s.melds = []; s.flowers = []; s.discards = []; s.drawn = null; s.cover = null; s.migi = false; s.ting = false; s.yan = false; s.viewSeat = null; }
     // tiles: 海底上 4 張蓋著的風牌 (隨機)；owners: 位置 -> 選擇者座位；picks: 風 -> 選擇者座位
     this.seatPick = { tiles: G.shuffle([0, 1, 2, 3]), owners: [null, null, null, null], picks: {}, done: false };
     this.phase = 'seatPick';
@@ -301,7 +301,7 @@ class Room {
     this.last = null;
     this.claims = null;
     this.kongDraw = false;
-    for (const s of this.seats) { s.hand = []; s.melds = []; s.flowers = []; s.discards = []; s.drawn = null; s.cover = null; s.taken = []; s.confirmed = false; s.noPong = new Set(); s.migi = false; s.ting = false; s.viewSeat = null; s.swapIn = null; s.forbid = null; s.justDiscarded = null; s.noRon = false; s.dn = 0; }
+    for (const s of this.seats) { s.hand = []; s.melds = []; s.flowers = []; s.discards = []; s.drawn = null; s.cover = null; s.taken = []; s.confirmed = false; s.noPong = new Set(); s.migi = false; s.ting = false; s.yan = false; s.viewSeat = null; s.swapIn = null; s.forbid = null; s.justDiscarded = null; s.noRon = false; s.dn = 0; }
     this.breakInfo = null;
     this.handDice = null;
     if (firstHand) {
@@ -621,18 +621,18 @@ class Room {
     const jiagang = justClaimed ? [] : s.melds.filter((m) => m.type === 'pong' && c[m.tiles[0]] >= 1).map((m) => m.tiles[0]);
     // 過水中連自摸都不行
     const hu = s.drawn != null && !s.noRon && !!this.evalWin(i, null, true);
-    if (s.migi || s.ting) return { hu, angang: [], jiagang: [], migi: [], ting: [], locked: true };
+    if (s.migi || s.yan) return { hu, angang: [], jiagang: [], migi: [], ting: [], yan: false, locked: true };
     const allowed = new Set(this.allowedDiscards(i));
     const forbid = [...new Set(s.hand.filter((t) => !allowed.has(t)))];
-    return { hu, angang, jiagang, migi: this.migiOptions(i).filter((t) => allowed.has(t)), ting: this.tingOptions(i).filter((t) => allowed.has(t)), forbid };
+    const yan = !!(s.ting && !s.yan && !s.migi && s.drawn != null && !hu && !s.noRon);
+    return { hu, angang, jiagang, migi: this.migiOptions(i).filter((t) => allowed.has(t)), ting: this.tingOptions(i).filter((t) => allowed.has(t)), yan, forbid };
   }
 
-  // 聽：任何時候，打出某張後即聽牌者可宣告 (之後自動摸打、只能胡)
+  // 聽：任何時候，打出某張後即聽牌者可宣告
   // 過水中 (noRon) 打出的牌若仍是胡牌，過水不會解除，宣告後永遠不能胡，所以不列入
   tingOptions(i) {
-    return []; // 聽牌功能暫時關閉
     const s = this.seats[i];
-    if (s.migi || s.ting) return [];
+    if (s.migi || s.yan || s.ting) return [];
     const res = [];
     for (const t of new Set(s.hand)) {
       const rest = s.hand.slice();
@@ -664,7 +664,7 @@ class Room {
       hand, melds: s.melds, flowers: s.flowers,
       seatWind: (i - this.dealer + 4) % 4, roundWind: this.round,
       selfDraw, winTile, kongDraw: this.kongDraw, haidi: this.wall.length <= DEAD_WALL,
-      migi: s.migi, ting: s.ting, robKong: !!(this.last && this.last.rob && tile != null),
+      migi: s.migi, yan: s.yan, robKong: !!(this.last && this.last.rob && tile != null),
     });
   }
 
@@ -674,7 +674,7 @@ class Room {
     const o = { hu: false, pong: false, kong: false, chi: [] };
     // 過水：之前可以胡卻沒胡，要等自己打出一張牌後才能再胡別人打的牌 (自摸不受影響)
     if (G.canWin([...s.hand, tile], s.melds.length) && !s.noRon) o.hu = true;
-    if (s.migi || s.ting) { o.any = o.hu; o.forced = o.hu; return o; } // MIGI／聽牌後只能胡，且有槍牌必須胡
+    if (s.migi || s.yan) { o.any = o.hu; o.forced = o.hu; return o; } // MIGI／眼牌後只能胡，且有槍牌必須胡
     // 過碰：之前放棄碰同一張牌，且自己尚未打出牌，就不能再碰/槓
     // 自己剛打出的牌，在還沒輪到自己之前，別家打出同一張也不能碰/槓/吃 (打 1 又碰 1 沒有意義)
     const justOut = s.justDiscarded === tile;
@@ -697,6 +697,13 @@ class Room {
   handle(i, msg) {
     if (this.state !== 'playing') return;
     const s = this.seats[i];
+    if (msg.type === 'cancelTing') {
+      if (s && s.ting && !s.yan && !s.migi && (this.phase === 'discard' || this.phase === 'claim')) {
+        s.ting = false;
+        this.broadcast();
+      }
+      return;
+    }
     if (this.phase === 'seatPick') {
       if (msg.type === 'seatpick') this.pickSeat(i, msg.slot);
       return;
@@ -725,10 +732,16 @@ class Room {
       if (msg.type === 'discard') {
         const idx = s.hand.indexOf(msg.tile);
         if (idx < 0) return;
-        if (s.migi || s.ting) {
-          // MIGI／聽牌後手牌鎖定：只能打出摸進的牌；能自摸時必須胡
-          if (this.evalWin(i, null, true)) return send(s.ws, { type: 'toast', text: '已聽牌，自摸必須胡牌' });
-          if (msg.tile !== s.drawn) return send(s.ws, { type: 'toast', text: '已聽牌／MIGI，只能打出摸進的牌' });
+        if (s.migi || s.yan) {
+          // MIGI／眼牌後手牌鎖定：只能打出摸進的牌；能自摸時必須胡
+          if (this.evalWin(i, null, true)) return send(s.ws, { type: 'toast', text: '已眼牌，自摸必須胡牌' });
+          if (msg.tile !== s.drawn) return send(s.ws, { type: 'toast', text: '已眼牌／MIGI，只能打出摸進的牌' });
+        } else if (s.ting && !msg.ting && !msg.migi) {
+          const rest = s.hand.slice();
+          rest.splice(idx, 1);
+          if (G.waits(rest, s.melds.length).length === 0) {
+            return send(s.ws, { type: 'toast', text: '聽牌中，只能打出能聽的牌（或先取消聽牌）' });
+          }
         }
         if (!this.allowedDiscards(i).includes(msg.tile)) {
           return send(s.ws, { type: 'toast', text: `剛${s.melds[s.melds.length - 1].type === 'chi' ? '吃' : '碰'}牌，不能馬上打出 ${G.TILE_NAMES[msg.tile]}` });
@@ -741,16 +754,31 @@ class Room {
           if (!this.tingOptions(i).includes(msg.tile)) return send(s.ws, { type: 'toast', text: '打出這張後沒有聽牌，不能聽' });
           s.ting = true;
           s.noRon = false;
-          this.sys(`${s.name} 聽牌！之後自動摸打`);
         }
-        this.doDiscard(i, msg.tile, !!msg.migi, null, !!msg.ting && !msg.migi);
+        this.doDiscard(i, msg.tile, !!msg.migi, null, false);
+      } else if (msg.type === 'yan') {
+        if (s.bot || s.migi || s.yan || s.noRon || this.evalWin(i, null, true)) return;
+        const tile = msg.tile != null ? msg.tile : s.drawn;
+        if (tile == null) return;
+        const idx = s.hand.indexOf(tile);
+        if (idx < 0 || !this.allowedDiscards(i).includes(tile)) return;
+        const rest = s.hand.slice();
+        rest.splice(idx, 1);
+        if (G.waits(rest, s.melds.length).length === 0) {
+          return send(s.ws, { type: 'toast', text: '打出這張後沒有聽牌，不能眼牌' });
+        }
+        s.ting = true;
+        s.yan = true;
+        s.noRon = false;
+        this.sys(`${s.name} 眼牌！眼牌 +1 台，眼牌放槍 -1 台`);
+        this.doDiscard(i, tile, false, null, true);
       } else if (msg.type === 'hu') {
         if (s.noRon) return send(s.ws, { type: 'toast', text: '過水中，要先打出一張不是胡牌的牌才能再胡' });
         const r = s.drawn != null && this.evalWin(i, null, true);
         if (r) this.endHand({ winner: i, from: -1, tile: s.drawn, r, selfDraw: true });
         else send(s.ws, { type: 'toast', text: '目前無法胡牌' });
-      } else if (s.migi || s.ting) {
-        // MIGI／聽牌後不可暗槓/加槓
+      } else if (s.migi || s.yan) {
+        // MIGI／眼牌後不可暗槓/加槓
       } else if (msg.type === 'angang') {
         if (s.drawn != null && G.counts(s.hand)[msg.tile] === 4) this.doAngang(i, msg.tile);
       } else if (msg.type === 'jiagang') {
@@ -802,18 +830,19 @@ class Room {
     };
   }
 
-  doDiscard(i, tile, migi = false, how = null, ting = false) {
+  doDiscard(i, tile, migi = false, how = null, yan = false) {
     const s = this.seats[i];
     this.habit(i, () => {
       const r = AI.reviewDiscard(this, i, tile, [...new Set(this.allowedDiscards(i))]);
       return {
-        k: 'discard', n: ++s.dn, hand: tileNames(s.hand), drawn: tileName(s.drawn), tile: tileName(tile), migi, ting, auto: (s.ting || s.migi) && !migi && !ting, timeout: how === 'timeout',
+        k: 'discard', n: ++s.dn, hand: tileNames(s.hand), drawn: tileName(s.drawn), tile: tileName(tile), migi, yan, auto: (s.yan || s.migi) && !migi && !yan, timeout: how === 'timeout',
         wall: Math.max(0, this.wall.length - DEAD_WALL), melds: s.melds.length,
         chosen: r.chosen, best: { ...r.best, tile: tileName(r.best.tile) }, threat: r.threat, defending: r.defending,
       };
     });
-    this.say(i, migi ? 'migi' : ting ? 'ting' : 'discard', tile);
+    this.say(i, migi ? 'migi' : yan ? 'yan' : 'discard', tile);
     s.hand.splice(s.hand.indexOf(tile), 1);
+    if (s.ting && !yan && G.waits(s.hand, s.melds.length).length === 0) s.ting = false;
     s.noPong.clear();
     // 過水解除：打出的是「非胡牌」才解除。打出的牌如果正好是自己聽的牌 (摸到胡牌又打掉)，仍在過水中
     if (s.noRon && !G.canWin([...s.hand, tile], s.melds.length)) s.noRon = false;
@@ -856,7 +885,7 @@ class Room {
   autoDiscard(i) {
     const s = this.seats[i];
     if (this.phase !== 'discard' || this.turn !== i) return;
-    if ((s.migi || s.ting) && this.evalWin(i, null, true)) return this.handle(i, { type: 'hu' });
+    if ((s.migi || s.yan) && this.evalWin(i, null, true)) return this.handle(i, { type: 'hu' });
     const allowed = this.allowedDiscards(i);
     const t = s.drawn != null && allowed.includes(s.drawn) ? s.drawn : allowed[allowed.length - 1];
     this.doDiscard(i, t, false, 'timeout');
@@ -864,6 +893,7 @@ class Room {
 
   doAngang(i, tile) {
     const s = this.seats[i];
+    s.ting = false;
     this.say(i, 'kong');
     this.habit(i, () => ({ k: 'kong', type: 'angang', tile: tileName(tile) }));
     s.hand = s.hand.filter((t) => t !== tile);
@@ -880,7 +910,7 @@ class Room {
       const p = (i + k) % 4;
       const ps = this.seats[p];
       if (G.canWin([...ps.hand, tile], ps.melds.length) && !ps.noRon) {
-        claims[p] = { opts: { hu: true, pong: false, kong: false, chi: [], any: true, forced: ps.migi || ps.ting }, resp: null };
+        claims[p] = { opts: { hu: true, pong: false, kong: false, chi: [], any: true, forced: ps.migi || ps.yan }, resp: null };
       }
     }
     if (Object.keys(claims).length === 0) return this.applyJiagang(i, meld);
@@ -895,6 +925,7 @@ class Room {
 
   applyJiagang(i, meld) {
     const s = this.seats[i];
+    s.ting = false;
     this.say(i, 'kong');
     s.hand.splice(s.hand.indexOf(meld.tiles[0]), 1);
     meld.type = 'kong';
@@ -1000,7 +1031,7 @@ class Room {
         return {
           k: 'claim', tile: tileName(tile), from: ['', '上家', '對家', '下家'][(p - from + 4) % 4],
           options: [o.hu && 'hu', o.pong && 'pong', o.kong && 'kong', o.chi && o.chi.length && 'chi'].filter(Boolean),
-          auto: !!(this.seats[p].ting || this.seats[p].migi),
+          auto: !!(this.seats[p].yan || this.seats[p].migi),
           action: t || (o.forced ? 'hu' : timedOut ? 'timeout' : 'none'), tiles: c.resp && c.resp.tiles ? c.resp.tiles.map(tileName) : undefined,
           ref: o.hu ? 'hu' : AI.decideClaim(this, p, o, tile).type, sh: AI.currentState(this, p).sh,
         };
@@ -1050,6 +1081,7 @@ class Room {
 
   doMeld(p, type, tile, from, tiles) {
     const s = this.seats[p];
+    s.ting = false;
     const take = (t, n) => { for (let k = 0; k < n; k++) s.hand.splice(s.hand.indexOf(t), 1); };
     this.say(p, type, tile); // 碰！ 吃！ 槓！
     this.seats[from].discards.pop();
@@ -1087,13 +1119,13 @@ class Room {
       const rule = G.diceRule(this.handDice);
       const ruleTai = rule ? rule.tai : 0;
       const mult = rule ? rule.mult : 1;
-      const fromTing = !selfDraw && from >= 0 && this.seats[from] && this.seats[from].ting;
+      const fromYan = !selfDraw && from >= 0 && this.seats[from] && this.seats[from].yan;
       const pay = (payer) => {
         let tai = r.tai;
         if (winner === this.dealer || payer === this.dealer) tai += dealerTai;
         tai += ruleTai; // 骰規順子 +2 台
-        if (payer === from && fromTing) tai += 1; // 聽牌放槍：多扣一台
-        if (selfDraw && this.seats[payer] && this.seats[payer].ting) tai += 1; // 聽牌被自摸：多扣一台
+        if (payer === from && fromYan) tai += 1; // 眼牌放槍：多扣一台
+        if (selfDraw && this.seats[payer] && this.seats[payer].yan) tai += 1; // 眼牌被自摸：多扣一台
         const amt = (BASE + tai * TAI_VALUE) * mult; // 骰規豹子：(底 + 台數) 整筆 ×2
         delta[payer] -= amt;
         delta[winner] += amt;
@@ -1106,17 +1138,17 @@ class Room {
         const dealerName = this.seats[dealerSeat].name;
         items.unshift({ name: (this.streak > 0 ? `莊家 連${this.streak}拉${this.streak}` : '莊家') + `（${dealerName}）`, tai: dealerTai });
       }
-      if (fromTing) items.push({ name: `聽牌放槍（${this.seats[from].name}）`, tai: 1 });
-      const zimoTingPayers = selfDraw ? this.seats.reduce((arr, s, p) => { if (p !== winner && s && s.ting) arr.push(s.name); return arr; }, []) : [];
-      if (zimoTingPayers.length) items.push({ name: `聽牌被自摸（${zimoTingPayers.join('、')}）`, tai: 1 });
+      if (fromYan) items.push({ name: `眼牌放槍（${this.seats[from].name}）`, tai: 1 });
+      const zimoYanPayers = selfDraw ? this.seats.reduce((arr, s, p) => { if (p !== winner && s && s.yan) arr.push(s.name); return arr; }, []) : [];
+      if (zimoYanPayers.length) items.push({ name: `眼牌被自摸（${zimoYanPayers.join('、')}）`, tai: 1 });
       if (rule) items.push({ name: rule.name, tai: rule.tai, text: rule.text });
       if (selfDraw) { for (let p = 0; p < 4; p++) if (p !== winner) pay(p); }
       else pay(from);
       const shownDealer = dealerInvolved ? dealerTai : 0;
-      const shownFromTing = fromTing ? 1 : 0;
+      const shownFromYan = fromYan ? 1 : 0;
       this.result = {
         draw: false, winner, from, selfDraw, tile: win.tile, items, special: win.special || null, rob: !!(this.last && this.last.rob),
-        tai: r.tai + shownDealer + ruleTai + shownFromTing, mult, handTai: r.tai, diceRule: rule ? rule.text : null, dice: this.handDice || null, delta,
+        tai: r.tai + shownDealer + ruleTai + shownFromYan, mult, handTai: r.tai, diceRule: rule ? rule.text : null, dice: this.handDice || null, delta,
       };
       dealerStays = winner === this.dealer;
       for (let p = 0; p < 4; p++) this.scores[p] += delta[p];
@@ -1181,7 +1213,7 @@ class Room {
       const r = G.evaluate({
         hand: [...hand, w], melds: s.melds, flowers: s.flowers,
         seatWind: (i - this.dealer + 4) % 4, roundWind: this.round,
-        selfDraw, winTile: w, kongDraw: false, haidi: false, migi: s.migi, ting: s.ting,
+        selfDraw, winTile: w, kongDraw: false, haidi: false, migi: s.migi, yan: s.yan,
       });
       return r ? r.tai + extra : null;
     };
@@ -1266,11 +1298,16 @@ class Room {
     const s = this.seats[i];
     const a = this.selfActions(i);
     if (a.hu) return this.handle(i, { type: 'hu' });
-    if (s.migi || s.ting) return this.handle(i, { type: 'discard', tile: s.drawn != null ? s.drawn : s.hand[s.hand.length - 1] });
+    if (s.migi || s.yan) return this.handle(i, { type: 'discard', tile: s.drawn != null ? s.drawn : s.hand[s.hand.length - 1] });
     const k = AI.decideKong(this, i, a);
     if (k) return this.handle(i, k);
     // 依向聽數 + 進張數選捨牌
     const best = AI.chooseDiscard(this, i, [...new Set(this.allowedDiscards(i))]).tile;
+    if (s.ting) {
+      const rest = s.hand.slice();
+      rest.splice(rest.indexOf(best), 1);
+      if (G.waits(rest, s.melds.length).length === 0) this.handle(i, { type: 'cancelTing' });
+    }
     // 打出後可 MIGI 就宣告；否則評估要不要聽
     if (a.migi.includes(best)) return this.handle(i, { type: 'discard', tile: best, migi: true });
     const tt = a.ting.length ? this.botTingChoice(i, a, best) : null;
@@ -1278,7 +1315,7 @@ class Room {
     this.handle(i, { type: 'discard', tile: best });
   }
 
-  // 電腦判斷聽牌是否划算：聽牌 +1 台，但之後手牌鎖定、不能吃碰槓、不能防守。
+  // 電腦判斷聽牌是否划算：
   // 挑打出後「剩餘進張」最多的聽牌打法；進張夠多才宣告，場上有人已高度威脅時要更多進張
   botTingChoice(i, a, best) {
     const s = this.seats[i];
@@ -1329,7 +1366,8 @@ class Room {
         handCount: s.hand.length,
         // 暗槓牌面只給本人看；結算時才公開
         melds: k === i || this.phase === 'over' ? s.melds : s.melds.map((m) => (m.type === 'angang' ? { type: 'angang', tiles: [null, null, null, null] } : m)), flowers: s.flowers, discards: s.discards,
-        ting: !!s.ting,
+        ting: k === i ? !!s.ting : false,
+        yan: !!s.yan,
         hand: over && this.state === 'playing' && this.phase === 'over' ? sortTiles(s.hand) : undefined,
       }),
     };
@@ -1349,6 +1387,9 @@ class Room {
       v.drawn = drawn;
       if (this.phase === 'discard' && this.turn === i) v.actions = this.selfActions(i);
       v.ting = this.tingInfo(i);
+      v.watchedBy = this.phase !== 'over'
+        ? this.seats.filter((s, p) => p !== i && s && (s.yan || s.migi) && s.viewSeat === i).map((s) => s.name)
+        : [];
       if (this.phase === 'migiAsk') { v.migiAsk = this.migiPending.has(i); v.waiting = [...this.migiPending]; }
       if (this.phase === 'claim' && this.claims && this.claims[i]) {
         v.claim = { opts: this.claims[i].opts, resp: this.claims[i].resp && this.claims[i].resp.type };
@@ -1358,10 +1399,10 @@ class Room {
     return v;
   }
 
-  // 已聽牌／MIGI 的玩家可以像觀戰者一樣切換視角，看其他人的手牌 (自動摸打不需要操作)
+  // 已眼牌／MIGI 的玩家可以像觀戰者一樣切換視角，看其他人的手牌 (自動摸打不需要操作)
   viewForPlayer(i) {
     const s = this.seats[i];
-    const vs = s && (s.ting || s.migi) && this.phase !== 'over' ? s.viewSeat : null;
+    const vs = s && (s.yan || s.migi) && this.phase !== 'over' ? s.viewSeat : null;
     if (vs == null || vs === i || !this.seats[vs]) return this.view(i);
     const v = this.view(vs);
     v.spectating = true;
@@ -1587,7 +1628,7 @@ wss.on('connection', (ws) => {
         if (room.phase !== 'discard' || room.turn !== seat) break;
         const allowed = [...new Set(room.allowedDiscards(seat))];
         const s = room.seats[seat];
-        const tile = s.migi || s.ting ? s.drawn : AI.chooseDiscard(room, seat, allowed).tile;
+        const tile = s.migi || s.yan ? s.drawn : AI.chooseDiscard(room, seat, allowed).tile;
         const adv = AI.adviseTiles(room, seat, allowed);
         send(ws, { type: 'recommend', tile, danger: adv.danger, safe: adv.safe, key: msg.key });
         break;
@@ -1595,9 +1636,13 @@ wss.on('connection', (ws) => {
       case 'switchView': {
         const s = room.seats[seat];
         const to = Number(msg.seat);
-        if (!s || (!s.ting && !s.migi) || !Number.isInteger(to) || to < 0 || to > 3 || !room.seats[to]) break;
+        if (!s || (!s.yan && !s.migi) || !Number.isInteger(to) || to < 0 || to > 3 || !room.seats[to]) break;
+        const prev = s.viewSeat;
         s.viewSeat = to === seat ? null : to;
-        send(ws, room.viewForPlayer(seat));
+        if (s.viewSeat != null && s.viewSeat !== prev && room.seats[s.viewSeat] && room.seats[s.viewSeat].ws) {
+          send(room.seats[s.viewSeat].ws, { type: 'toast', text: `${s.name} 正在觀看您的手牌` });
+        }
+        room.broadcast();
         break;
       }
       case 'auto': {
@@ -1612,7 +1657,7 @@ wss.on('connection', (ws) => {
       case 'removebot': if (seat === room.host()) room.removeSeat(Number(msg.seat)); break;
       case 'start': if (seat === room.host()) room.startGame(); break;
       case 'next': if (room.phase === 'over') room.nextHandIfReady(); break;
-      case 'seatpick': case 'roll': case 'swapstart': case 'skipswap': case 'cover': case 'swappick': case 'discard': case 'draw': case 'endhand': case 'hu': case 'angang': case 'jiagang': case 'pass': case 'pong': case 'kong': case 'chi':
+      case 'seatpick': case 'roll': case 'swapstart': case 'skipswap': case 'cover': case 'swappick': case 'discard': case 'yan': case 'cancelTing': case 'draw': case 'endhand': case 'hu': case 'angang': case 'jiagang': case 'pass': case 'pong': case 'kong': case 'chi':
         room.handle(seat, msg);
         break;
     }
@@ -1624,7 +1669,7 @@ wss.on('connection', (ws) => {
     }
     ws.ctx = null;
   });
-  ws.on('error', () => {});
+  ws.on('error', () => { });
 });
 
 setInterval(() => {

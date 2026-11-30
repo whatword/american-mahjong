@@ -115,7 +115,7 @@ function tieBreak(room, seat, t) {
 // 對手聽牌的威脅度 (0~1)
 function threatOf(room, me, p) {
   const s = room.seats[p];
-  if (s.migi || s.ting) return 1; // 宣告 MIGI／聽 = 確定聽牌
+  if (s.migi || s.ting || s.yan) return 1; // 宣告 MIGI／聽／眼牌 = 確定聽牌
   const open = s.melds.filter((m) => m.type !== 'angang').length;
   let t = [0, 0.15, 0.4, 0.7, 0.9, 1][Math.min(open, 5)];
   const left = room.wall ? room.wall.length - 16 : 99;
