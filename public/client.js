@@ -12,14 +12,15 @@ let yanChoice = false; // 按下「眼」後：顯示提示字，只有打出後
 let migiChoice = null; // 可 MIGI 時要先選：null 未選 / 'yes' / 'no'
 let ws, S = null, selected = null, tick = null; // selected: 手牌位置 (index)
 
-// 牌面圖：萬筒條與字牌用 FluffyStuff 圖組 (公有領域)，花牌為自製；圖案疊在 Front.svg 上
-// 白板用自製的藍框 (HakuFrame)，原圖組的白板是全白，容易看成空白牌
-const HONOR_FILE = ['Ton', 'Nan', 'Shaa', 'Pei', 'Chun', 'Hatsu', 'HakuFrame'];
-const FLOWER_FILE = ['Spring', 'Summer', 'Autumn', 'Winter', 'Plum', 'Orchid', 'Chrysanthemum', 'Bamboo'];
+// 牌面圖 (tiles/)：圖案是去背的，疊在 front.svg 牌身底圖上
+const TILE_DIR = 'tiles';
+const TILE_FRONT = `${TILE_DIR}/front.svg`;
+const HONOR_FILE = ['wind-east', 'wind-south', 'wind-west', 'wind-north', 'dragon-red', 'dragon-green', 'dragon-white'];
+const FLOWER_FILE = ['flower-spring', 'flower-summer', 'flower-autumn', 'flower-winter', 'flower-plum', 'flower-orchid', 'flower-chrysanthemum', 'flower-bamboo'];
 function tileFile(t) {
-  if (t < 9) return 'Man' + (t + 1);
-  if (t < 18) return 'Pin' + (t - 8);
-  if (t < 27) return 'Sou' + (t - 17);
+  if (t < 9) return 'wan-' + (t + 1);
+  if (t < 18) return 'tong-' + (t - 8);
+  if (t < 27) return 'tiao-' + (t - 17);
   if (t < 34) return HONOR_FILE[t - 27];
   return FLOWER_FILE[t - 34];
 }
@@ -28,14 +29,15 @@ function tileFile(t) {
 function tileEl(t, extra = '') {
   const d = document.createElement('div');
   d.className = `tile ${t >= 34 ? 'f' : ''} ${extra}`;
-  d.style.backgroundImage = `url(tiles/${tileFile(t)}.svg), url(tiles/Front.svg)`;
+  d.style.backgroundImage = `url(${TILE_DIR}/${tileFile(t)}.svg)` + `, url(${TILE_FRONT})`;
   d.title = tileName(t);
   return d;
 }
 
 // 預先載入所有牌面，避免第一次出現時閃爍
-for (const f of ['Front', 'BackGreen', ...HONOR_FILE, ...FLOWER_FILE, ...[1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap((n) => ['Man' + n, 'Pin' + n, 'Sou' + n])]) {
-  new Image().src = `tiles/${f}.svg`;
+new Image().src = TILE_FRONT;
+for (const f of ['back', ...HONOR_FILE, ...FLOWER_FILE, ...[1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap((n) => ['wan-' + n, 'tong-' + n, 'tiao-' + n])]) {
+  new Image().src = `${TILE_DIR}/${f}.svg`;
 }
 
 function tileName(t) {

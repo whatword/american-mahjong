@@ -300,10 +300,19 @@ button:disabled {
   background-size: 100% 100%;
   background-repeat: no-repeat;
   border-radius: .09em;
-  box-shadow: 0 .05em 0 #b9b2a0, 0 .08em 0 #7d7563;
   user-select: none;
   vertical-align: bottom;
   flex-shrink: 0;
+}
+
+/* 牌的厚度 */
+.tile {
+  box-shadow: 0 .05em 0 #b9b2a0, 0 .08em 0 #7d7563;
+}
+
+.tile.back-t,
+.seatpick .tile.facedown {
+  box-shadow: 0 .05em 0 #165233, 0 .08em 0 #0a2e1c;
 }
 
 .tile.sm {
@@ -311,8 +320,7 @@ button:disabled {
 }
 
 .tile.back-t {
-  background-image: url(tiles/BackGreen.svg);
-  box-shadow: 0 .05em 0 #165233, 0 .08em 0 #0a2e1c;
+  background-image: url(tiles/back.svg);
 }
 
 #myHand .tile {
@@ -615,8 +623,7 @@ button:disabled {
 }
 
 .seatpick .tile.facedown {
-  background-image: url(tiles/BackGreen.svg);
-  box-shadow: 0 .05em 0 #165233, 0 .08em 0 #0a2e1c;
+  background-image: url(tiles/back.svg);
 }
 
 .seatname {
