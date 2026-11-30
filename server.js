@@ -1100,7 +1100,8 @@ class Room {
         return amt;
       };
       const items = r.items.slice();
-      if (winner === this.dealer || (!selfDraw && from === this.dealer)) {
+      const dealerInvolved = winner === this.dealer || (selfDraw ? winner !== this.dealer : from === this.dealer);
+      if (dealerInvolved) {
         const dealerSeat = this.dealer;
         const dealerName = this.seats[dealerSeat].name;
         items.unshift({ name: (this.streak > 0 ? `莊家 連${this.streak}拉${this.streak}` : '莊家') + `（${dealerName}）`, tai: dealerTai });
@@ -1111,7 +1112,7 @@ class Room {
       if (rule) items.push({ name: rule.name, tai: rule.tai, text: rule.text });
       if (selfDraw) { for (let p = 0; p < 4; p++) if (p !== winner) pay(p); }
       else pay(from);
-      const shownDealer = winner === this.dealer || (!selfDraw && from === this.dealer) ? dealerTai : 0;
+      const shownDealer = dealerInvolved ? dealerTai : 0;
       const shownFromTing = fromTing ? 1 : 0;
       this.result = {
         draw: false, winner, from, selfDraw, tile: win.tile, items, special: win.special || null, rob: !!(this.last && this.last.rob),
