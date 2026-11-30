@@ -723,7 +723,7 @@ function renderGame() {
   } else if (S.phase === 'claim') {
     info = `<div>${S.seats[S.last.from].name} ${S.last.rob ? '加槓' : '打出'} <b>${tileName(S.last.tile)}</b></div>` +
       (S.last.rob ? '<div>可搶槓</div>' : '') +
-      (S.waiting && S.waiting.length ? `<div>等待 ${S.waiting.map((p) => S.seats[p].name).join('、')}</div>` : '');
+      (S.waiting && S.waiting.length ? '<div>等待其他玩家</div>' : '');
   } else if (S.phase === 'dice' && S.dice) {
     info = diceInfo();
   } else if (S.phase === 'seatPick' && S.seatPick) {
@@ -1302,11 +1302,17 @@ function renderResult() {
     return `<tr><td>${s.name}</td><td>${S.scores[i]}</td><td class="${d > 0 ? 'pos' : d < 0 ? 'neg' : ''}">${d > 0 ? '+' : ''}${d}</td></tr>`;
   }).join('') + '</table>';
   if (r.jiangOver) h += `<p class="big" style="color:#f4c542">第 ${r.jiang} 將結束！下一將重新選座位、擲骰決定莊家</p>`;
-  const nextBtnHtml = S.spectating ? '' : `<button id="nextBtn">${r.jiangOver ? '下一將' : '下一局'}</button> `;
-  h += `${nextBtnHtml}<span class="timer" id="nextTimer"></span></div>`;
+  const ready = r.nextReady || [];
+  const iReady = !!ready[S.you];
+  const nextBtnHtml = S.spectating ? '' : `<button id="nextBtn"${iReady ? ' disabled' : ''}>${iReady ? '已確認' : r.jiangOver ? '下一將' : '下一局'}</button> `;
+  const waitNames = S.seats.map((s, p) => (ready[p] ? '' : s.name)).filter(Boolean);
+  const waitHtml = waitNames.length ? `<p class="hint">等待確認：${waitNames.join('、')}</p>` : '';
+  h += `${waitHtml}${nextBtnHtml}<span class="timer" id="nextTimer"></span></div>`;
   m.innerHTML = h;
   m.classList.remove('hidden');
-  if (!S.spectating) $('nextBtn').onclick = () => send({ type: 'next' });
+  if (!S.spectating && !iReady) {
+    $('nextBtn').onclick = () => { const b = $('nextBtn'); b.disabled = true; b.textContent = '已確認'; send({ type: 'next' }); };
+  }
 }
 
 function startTimer() {

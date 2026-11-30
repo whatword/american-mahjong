@@ -18,7 +18,7 @@ const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
 const DEAD_WALL = 16; // 海底保留牌數
 const CLAIM_MS = 20000;
 const TURN_MS = 45000;
-const NEXT_HAND_MS = 15000;
+const NEXT_HAND_MS = Number(process.env.NEXT_HAND_MS ?? 15000);
 const SWAP_MS = 20000;
 const SEAT_MS = 30000; // 選座位等待時間
 const SEAT_SHOW_MS = Number(process.env.SEAT_SHOW_MS ?? 3000); // 座位結果展示時間
@@ -1179,15 +1179,35 @@ class Room {
     this.result.jiangOver = !!this.jiangOver;
     this.result.jiang = this.jiang;
     this.result.nextAt = Date.now() + NEXT_HAND_MS;
+    this.nextReady = new Set();
+    for (let p = 0; p < 4; p++) {
+      const s = this.seats[p];
+      if (!s || s.bot || !s.ws) this.nextReady.add(p);
+    }
+    this.result.nextReady = this.seats.map((_, p) => this.nextReady.has(p));
     const winName = win ? this.seats[win.winner].name : null;
     this.sys(win ? `${winName} ${win.special || (win.selfDraw ? '自摸' : '胡牌')}！共 ${this.result.tai} 台` : '流局');
     this.broadcast();
     this.timer = setTimeout(() => this.nextHandIfReady(), NEXT_HAND_MS);
   }
 
+  confirmNext(i) {
+    if (this.phase !== 'over') return;
+    if (!this.nextReady) this.nextReady = new Set();
+    if (this.nextReady.has(i)) return;
+    this.nextReady.add(i);
+    if (this.result) this.result.nextReady = this.seats.map((_, p) => this.nextReady.has(p));
+    if (this.nextReady.size >= 4) {
+      this.nextHandIfReady();
+    } else {
+      this.broadcast();
+    }
+  }
+
   nextHandIfReady() {
     if (this.phase !== 'over') return;
     if (this.humanCount() === 0) return;
+    this.nextReady = null;
     if (this.jiangOver) {
       this.jiangOver = false;
       this.sys(`第 ${this.jiang} 將結束`);
@@ -1238,6 +1258,16 @@ class Room {
   maybeAct() {
     if (this.state !== 'playing') return;
     const seq = this.seq;
+    if (this.phase === 'over') {
+      for (let i = 0; i < 4; i++) {
+        const s = this.seats[i];
+        if ((!s || s.bot || !s.ws) && (!this.nextReady || !this.nextReady.has(i))) {
+          this.confirmNext(i);
+          if (this.phase !== 'over') return;
+        }
+      }
+      return;
+    }
     if (this.phase === 'seatPick') {
       for (let i = 0; i < 4; i++) {
         if (!this.isAuto(i)) continue;
@@ -1656,7 +1686,7 @@ wss.on('connection', (ws) => {
       case 'addbot': if (seat === room.host()) room.addBot(); break;
       case 'removebot': if (seat === room.host()) room.removeSeat(Number(msg.seat)); break;
       case 'start': if (seat === room.host()) room.startGame(); break;
-      case 'next': if (room.phase === 'over') room.nextHandIfReady(); break;
+      case 'next': if (room.phase === 'over') room.confirmNext(seat); break;
       case 'seatpick': case 'roll': case 'swapstart': case 'skipswap': case 'cover': case 'swappick': case 'discard': case 'yan': case 'cancelTing': case 'draw': case 'endhand': case 'hu': case 'angang': case 'jiagang': case 'pass': case 'pong': case 'kong': case 'chi':
         room.handle(seat, msg);
         break;
