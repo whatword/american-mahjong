@@ -1482,7 +1482,7 @@ wss.on('connection', (ws) => {
     // 登入：暱稱 + 帳號 (email)
     if (msg.type === 'login') {
       if (ws.user) return;
-      const name = String(msg.name || '').trim().slice(0, 12);
+      const name = String(msg.name || '').trim().slice(0, 10);
       const email = String(msg.email || '').trim().toLowerCase().slice(0, 254);
       if (!name) return send(ws, { type: 'loginError', text: '請輸入暱稱' });
       if (!EMAIL_RE.test(email)) return send(ws, { type: 'loginError', text: '帳號必須是有效的 email' });
