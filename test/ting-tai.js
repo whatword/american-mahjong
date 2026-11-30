@@ -22,7 +22,10 @@ ok(r.phase==='over'&&r.result.winner===2&&r.result.tai===w.ron,'閒家榮胡：�
 r=mk(0,[1,2,4]);r.seats[2].hand=H16.slice();const w2=r.view(2).ting.waits.find(x=>x.tile===3);
 r.turn=2;r.phase='discard';r.seats[2].hand.push(3);r.seats[2].drawn=3;
 r.handle(2,{type:'hu'});clearTimeout(r.timer);
-ok(r.result.tai===w2.tsumo,'閒家自摸：實際 '+r.result.tai+' 台 = 預估摸 '+w2.tsumo+' 台');
+// 結算台數會把「莊家付款」的莊家台算進去；預估只含自己的牌型與骰規，所以扣掉莊家項再比
+const dealerItem=r.result.items.find(x=>x.name.startsWith('莊家'));
+const actual2=r.result.tai-(dealerItem?dealerItem.tai:0);
+ok(actual2===w2.tsumo,'閒家自摸：實際 '+actual2+' 台 (不含莊家付款台) = 預估摸 '+w2.tsumo+' 台');
 // 3. 自己是莊家 + 骰規順子 → 預估含莊家 1 台、順子 2 台
 r=mk(2,[3,4,5]);r.seats[2].hand=H16.slice();const w3=r.view(2).ting.waits.find(x=>x.tile===3);
 ok(w3.ron===w.ron+1+1+2,'莊家 + 順子：預估胡 '+w3.ron+' 台 (= '+w.ron+' + 門風東 1 + 莊家 1 + 順子 2)');

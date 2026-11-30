@@ -40,23 +40,23 @@ ok(r.selfActions(0).hu,'莊家門牌就胡 → 可以自摸');
 // 5. MIGI 只能摸打
 do { r=mk(0); } while (r.phase==='over');
 r.handle(0,{type:'skipswap'});clearTimeout(r.timer);
-const s0=r.seats[0];
+r.turn=1;const s0=r.seats[1];
 s0.hand=[0,1,2,3,4,5,9,10,11,18,19,20,27,27,27,28,33];s0.drawn=33;r.discardCount=0;r.called=false;
-r.handle(0,{type:'discard',tile:33,migi:true});clearTimeout(r.timer);
+r.handle(1,{type:'discard',tile:33,migi:true});clearTimeout(r.timer);
 ok(s0.migi,'宣告 MIGI');
 for(const k of Object.keys(r.claims||{})) r.respond(+k,{type:'pass'});clearTimeout(r.timer);
-// 輪回莊家
-let guard=0;while(!(r.phase==='discard'&&r.turn===0)&&guard++<20){ if(r.phase==='discard'){const i=r.turn;r.handle(i,{type:'discard',tile:r.seats[i].hand.find(t=>t!==28)});} else if(r.phase==='claim'){for(const k of Object.keys(r.claims))if(!r.claims[k].resp)r.respond(+k,{type:'pass'});} clearTimeout(r.timer);}
-ok(r.phase==='discard'&&r.turn===0,'輪到 MIGI 的玩家');
-if(r.evalWin(0,null,true)){ console.log('     (摸到胡牌，略過換牌打測試)'); }
+// 輪回 MIGI 玩家
+let guard=0;while(!(r.phase==='discard'&&r.turn===1)&&guard++<20){ if(r.phase==='discard'){const i=r.turn;r.handle(i,{type:'discard',tile:r.seats[i].hand.find(t=>t!==28)});} else if(r.phase==='claim'){for(const k of Object.keys(r.claims))if(!r.claims[k].resp)r.respond(+k,{type:'pass'});} clearTimeout(r.timer);}
+ok(r.phase==='discard'&&r.turn===1,'輪到 MIGI 的玩家');
+if(r.evalWin(1,null,true)){ console.log('     (摸到胡牌，略過換牌打測試)'); }
 else {
-  toasts[0].length=0;
+  toasts[1].length=0;
   const other=s0.hand.find(t=>t!==s0.drawn);
-  r.handle(0,{type:'discard',tile:other});
-  ok(r.phase==='discard'&&r.turn===0&&s0.hand.includes(other),'MIGI 中打手上其他牌 → 被拒絕');
-  ok(toasts[0].some(t=>t.includes('只能打出摸進的牌')),'提示「MIGI 中只能打出摸進的牌」');
-  ok(r.view(0).actions.locked,'畫面標記為鎖定 (手上其他牌變暗)');
-  const dr=s0.drawn; r.handle(0,{type:'discard',tile:dr});clearTimeout(r.timer);
+  r.handle(1,{type:'discard',tile:other});
+  ok(r.phase==='discard'&&r.turn===1&&s0.hand.includes(other),'MIGI 中打手上其他牌 → 被拒絕');
+  ok(toasts[1].some(t=>t.includes('只能打出摸進的牌')),'提示「MIGI 中只能打出摸進的牌」');
+  ok(r.view(1).actions.locked,'畫面標記為鎖定 (手上其他牌變暗)');
+  const dr=s0.drawn; r.handle(1,{type:'discard',tile:dr});clearTimeout(r.timer);
   ok(s0.discards[s0.discards.length-1]===dr,'打出摸進的牌 → 成功 (摸打)');
 }
 finish();

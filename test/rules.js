@@ -17,28 +17,28 @@ const TEN=[0,1,2,3,4,5,9,10,11,18,19,20,27,27,27,28]; // 聽 28 單吊
 
 // 1. MIGI 宣告 + 被迫胡
 let r=mk();
-r.seats[0].hand=[...TEN,33];r.seats[0].drawn=33;
-let a=r.selfActions(0);
+r.turn=1;r.seats[1].hand=[...TEN,33];r.seats[1].drawn=33;
+let a=r.selfActions(1);
 assert(a.migi.includes(33),'打出白板後聽牌，可 MIGI');
-r.handle(0,{type:'discard',tile:33,migi:true});
-assert(r.seats[0].migi,'宣告 MIGI 成功');
+r.handle(1,{type:'discard',tile:33,migi:true});
+assert(r.seats[1].migi,'宣告 MIGI 成功');
 // 下家打 28
-r.claims=null;r.phase='discard';r.turn=1;r.seats[1].hand=[28,6,7,8,12,13,14,21,22,23,24,25,26,30,30,30,31];r.seats[1].drawn=28;
-r.handle(1,{type:'discard',tile:28});
-assert(r.phase==='claim'&&r.claims[0]&&r.claims[0].opts.forced,'MIGI 玩家遇槍牌，必須胡');
-r.respond(0,{type:'pass'});
-assert(!r.claims[0].resp,'MIGI 玩家按過被拒絕');
+r.claims=null;r.phase='discard';r.turn=2;r.seats[2].hand=[28,6,7,8,12,13,14,21,22,23,24,25,26,30,30,30,31];r.seats[2].drawn=28;
+r.handle(2,{type:'discard',tile:28});
+assert(r.phase==='claim'&&r.claims[1]&&r.claims[1].opts.forced,'MIGI 玩家遇槍牌，必須胡');
+r.respond(1,{type:'pass'});
+assert(!r.claims[1].resp,'MIGI 玩家按過被拒絕');
 // 逾時自動胡
-for(const k of Object.keys(r.claims)) if(+k!==0) r.claims[k].resp={type:'pass'};
+for(const k of Object.keys(r.claims)) if(+k!==1) r.claims[k].resp={type:'pass'};
 r.resolveClaims();
-assert(r.phase==='over'&&r.result.winner===0,'逾時時自動胡');
+assert(r.phase==='over'&&r.result.winner===1,'逾時時自動胡');
 assert(r.result.items.some(x=>x.name==='MIGI'&&x.tai===8),'計 MIGI 8 台');
 
 // 2. 第 8 張之後 / 有人碰之後不能 MIGI
-r=mk();r.seats[0].hand=[...TEN,33];r.seats[0].drawn=33;r.discardCount=8;
-assert(r.selfActions(0).migi.length===0,'前 8 張後不能 MIGI');
-r=mk();r.seats[0].hand=[...TEN,33];r.seats[0].drawn=33;r.called=true;
-assert(r.selfActions(0).migi.length===0,'有人吃碰後不能 MIGI');
+r=mk();r.turn=1;r.seats[1].hand=[...TEN,33];r.seats[1].drawn=33;r.discardCount=8;
+assert(r.selfActions(1).migi.length===0,'前 8 張後不能 MIGI');
+r=mk();r.turn=1;r.seats[1].hand=[...TEN,33];r.seats[1].drawn=33;r.called=true;
+assert(r.selfActions(1).migi.length===0,'有人吃碰後不能 MIGI');
 
 // 3. MIGI 鎖手牌
 r=mk();r.seats[0].hand=[...TEN,33];r.seats[0].drawn=33;r.seats[0].migi=true;
@@ -48,12 +48,12 @@ r.handle(0,{type:'discard',tile:33});
 assert(r.phase!=='discard'||r.turn!==0,'MIGI 中可打摸進的牌');
 
 // 4. 八仙過海
-r=mk();r.seats[2].flowers=[34,35,36,37,38,39,40];r.wall.unshift(41);r.turnDraw(2);
+r=mk();r.seats[2].flowers=[34,35,36,37,38,39,40];r.wall.unshift(41);r.wall.push(0);r.turnDraw(2);
 assert(r.phase==='over'&&r.result.special==='八仙過海'&&r.result.winner===2,'八仙過海');
 assert(r.result.delta.filter((d,k)=>k!==2).every(d=>d<0),'八仙過海三家通賠');
 
 // 5. 七搶一
-r=mk();r.seats[1].flowers=[34,35,36,37,38,39];r.seats[3].flowers=[41];r.wall.unshift(40);r.turnDraw(1);
+r=mk();r.seats[1].flowers=[34,35,36,37,38,39];r.seats[3].flowers=[41];r.wall.unshift(40);r.wall.push(0);r.turnDraw(1);
 assert(r.phase==='over'&&r.result.special==='七搶一'&&r.result.winner===1&&r.result.from===3,'七搶一');
 assert(r.result.delta[3]<0&&r.result.delta[0]===0&&r.result.delta[2]===0,'七搶一由 1 花者單獨賠');
 
