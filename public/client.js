@@ -722,6 +722,8 @@ function renderGame() {
       : (S.turn === me && isSpectator)
         ? `<div class="big">輪到 ${S.seats[me].name} 出牌（當前視角）</div>`
         : `<div>等待 ${S.seats[S.turn].name} 出牌</div>`;
+  } else if (S.phase === 'flower') {
+    info = `<div>${S.seats[S.turn].name} 補花中…</div>`;
   } else if (S.phase === 'claim') {
     info = `<div>${S.seats[S.last.from].name} ${S.last.rob ? '加槓' : '打出'} <b>${tileName(S.last.tile)}</b></div>` +
       (S.last.rob ? '<div>可搶槓</div>' : '') +
@@ -1276,7 +1278,7 @@ function renderResult() {
         resultTimer = null;
         resultShownKey = key;
         if (S && S.phase === 'over') renderResult();
-      }, S.result.draw ? 600 : S.result.selfDraw && !S.result.special && fxActive() ? ZIMO_FX_MS + 200 : 1500);
+      }, S.result.draw ? 600 : (S.result.selfDraw || S.result.special) && fxActive() ? ZIMO_FX_MS + 200 : 1500);
     }
     return;
   }
@@ -1405,7 +1407,7 @@ function renderSeatPick(box) {
 
 // ---------- 玩家說話 ----------
 // 伺服器在打牌、吃、碰、槓、胡時送來 say 事件，在該玩家旁邊跳出對話框 (電腦也一樣)
-const SAY_TEXT = { pong: '碰！', chi: '吃！', kong: '槓！', hu: '胡！', zimo: '自摸！', rob: '搶槓！' };
+const SAY_TEXT = { pong: '碰！', chi: '吃！', kong: '槓！', hu: '胡！', zimo: '自摸！', rob: '搶槓！', flower: '花！' };
 const sayEls = {};
 // 觀戰者的聊天對話框：固定疊在右上角的觀看區
 function specBox() {
@@ -1435,7 +1437,7 @@ function showSay(m) {
   const anchor = k === 0 ? $('me') : $('seat' + k);
   if (!anchor || !anchor.offsetParent) return;
   const win = ['hu', 'zimo', 'rob', 'special'].includes(m.kind);
-  const call = ['pong', 'chi', 'kong'].includes(m.kind);
+  const call = ['pong', 'chi', 'kong', 'flower'].includes(m.kind);
   const el = document.createElement('div');
   el.className = 'say ' + (win ? 'say-win' : call ? 'say-call' : m.kind === 'migi' || m.kind === 'ting' || m.kind === 'yan' ? 'say-migibox' : m.kind === 'chat' ? 'say-chat' : 'say-discard') + ' from' + k + (fromSpec ? ' inside' : '');
   const name = document.createElement('span');
@@ -1463,7 +1465,7 @@ function showSay(m) {
       }
     }
   } else {
-    line.append(m.kind === 'special' ? `${m.text}！` : SAY_TEXT[m.kind] || '');
+    line.append(m.text && (m.kind === 'special' || m.kind === 'zimo') ? `${m.text}！` : SAY_TEXT[m.kind] || '');
   }
   el.appendChild(line);
   if (m.kind !== 'chat') speakSay(m);
@@ -1624,8 +1626,8 @@ function speakSay(m) {
     : m.kind === 'yan' ? (m.tile != null ? `眼牌，${tileName(m.tile)}` : '眼牌')
     : m.kind === 'ting' ? (m.tile != null ? `聽，${tileName(m.tile)}` : '聽')
     : m.kind === 'migi' ? (m.tile != null ? `MIGI，${tileName(m.tile)}` : 'MIGI')
-      : m.kind === 'special' ? m.text
-        : ({ pong: '碰', chi: '吃', kong: '槓', hu: '胡', zimo: '自摸', rob: '搶槓' })[m.kind];
+      : m.kind === 'special' || (m.kind === 'zimo' && m.text) ? m.text
+        : ({ pong: '碰', chi: '吃', kong: '槓', hu: '胡', zimo: '自摸', rob: '搶槓', flower: '花' })[m.kind];
   speechSynthesis.cancel();
   speak(text, m.seat);
 }

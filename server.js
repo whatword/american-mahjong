@@ -30,6 +30,8 @@ const FORCED_PICK_MS = Number(process.env.FORCED_PICK_MS ?? 1500); // 每家都�
 const MAX_SWAPS = 2;
 const MIGI_ASK_MS = 15000; // 換牌後已聽牌者決定是否 MIGI 的時間
 const BOT_DELAY = Number(process.env.BOT_DELAY ?? 700);
+const FLOWER_MS = Number(process.env.FLOWER_MS ?? 700); // 補花：花牌留在手牌的展示時間 (0 = 不等待，測試用)
+const FLOWER_DRAW_MS = Math.round(FLOWER_MS * 0.6); // 花牌放進花區、喊「花」後，到補牌的間隔
 
 // ---------- 靜態檔案 ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
@@ -355,22 +357,30 @@ class Room {
     this.discardLog = []; // 全桌出牌順序 (電腦判斷安全牌用，皆為公開資訊)
     this.called = false; // 是否有人吃/碰/槓過
     for (let r = 0; r < 16; r++) for (let i = 0; i < 4; i++) this.seats[i].hand.push(this.wall.shift());
-    // 補花 (從莊家開始)
-    for (let k = 0; k < 4; k++) {
-      const s = this.seats[(this.dealer + k) % 4];
-      this.fixFlowers(s);
-    }
-    for (let i = 0; i < 4; i++) {
-      this.habit(i, (s) => ({ k: 'start', no: this.handNo, dealer: i === this.dealer, seatWind: '東南西北'[(i - this.dealer + 4) % 4], roundWind: '東南西北'[this.round], hand: tileNames(s.hand), flowers: s.flowers.length }));
-    }
-    if (this.flowerWin()) return;
-    // 莊家先抽門牌 (第 17 張)，再決定是否換牌
-    this.kongDraw = false;
-    this.drawFor(this.dealer, false);
-    this.sys(`莊家 ${this.seats[this.dealer].name} 抽門牌`);
-    if (this.flowerWin()) return;
-    this.swapsDone = 0;
-    this.enterSwapAsk();
+    this.afterBack = false;
+    // 補花 (從莊家開始，一家補完換下一家)
+    const order = [0, 1, 2, 3].map((k) => (this.dealer + k) % 4);
+    const next = (n) => {
+      if (n < 4) return this.flowerStep(order[n], () => next(n + 1), true);
+      for (const s of this.seats) s.drawn = null;
+      for (let i = 0; i < 4; i++) {
+        this.habit(i, (s) => ({ k: 'start', no: this.handNo, dealer: i === this.dealer, seatWind: '東南西北'[(i - this.dealer + 4) % 4], roundWind: '東南西北'[this.round], hand: tileNames(s.hand), flowers: s.flowers.length }));
+      }
+      if (this.flowerWin()) return;
+      // 莊家先抽門牌 (第 17 張)，再決定是否換牌
+      this.kongDraw = false;
+      this.afterBack = false;
+      const d = this.seats[this.dealer];
+      d.drawn = this.wall.shift();
+      d.hand.push(d.drawn);
+      this.sys(`莊家 ${d.name} 抽門牌`);
+      this.flowerStep(this.dealer, () => {
+        if (this.flowerWin()) return;
+        this.swapsDone = 0;
+        this.enterSwapAsk();
+      }, true);
+    };
+    next(0);
   }
 
   // ----- 換牌 (莊家決定是否換，最多 2 次) -----
@@ -517,29 +527,38 @@ class Room {
     else this.enterSwapAsk();
   }
 
-  fixFlowers(s) {
-    let guard = 0;
-    while (guard++ < 50) {
-      const fi = s.hand.findIndex(G.isFlower);
-      if (fi < 0) break;
-      s.flowers.push(s.hand.splice(fi, 1)[0]);
-      s.hand.push(this.wall.pop());
-    }
-  }
-
-  // 摸牌 (fromBack: 槓後補牌，從牌尾摸)；回傳摸到的非花牌
-  drawFor(i, fromBack) {
+  // 補花流程：手牌裡有花 -> 先留在手牌讓大家看到 -> 放進花區並喊「花」-> 從牌尾補一張
+  // 補到花就再來一次；沒有花了呼叫 done。FLOWER_MS = 0 時不等待 (測試用)
+  // quiet = true (開局補花)：一次補完，不等待、不喊花
+  flowerStep(i, done, quiet = false) {
     const s = this.seats[i];
-    let t;
-    do {
-      t = fromBack ? this.wall.pop() : this.wall.shift();
-      if (G.isFlower(t)) s.flowers.push(t);
-      else break;
-      fromBack = true; // 補花從牌尾
-    } while (this.wall.length > 0);
-    s.hand.push(t);
-    s.drawn = t;
-    return t;
+    const fi = s.hand.findIndex(G.isFlower);
+    if (fi < 0) return done();
+    if (this.wall.length === 0) return this.endHand(null);
+    const place = () => {
+      const [f] = s.hand.splice(s.hand.findIndex(G.isFlower), 1);
+      s.flowers.push(f);
+      if (s.drawn === f) s.drawn = null;
+      if (!quiet) this.say(i, 'flower', f);
+    };
+    const refill = () => {
+      if (this.wall.length === 0) return this.endHand(null);
+      const t = this.wall.pop();
+      s.hand.push(t);
+      s.drawn = t;
+      if (!quiet) this.afterBack = true;
+      this.flowerStep(i, done, quiet);
+    };
+    if (quiet || !FLOWER_MS) { place(); return refill(); }
+    this.phase = 'flower';
+    this.turn = i;
+    this.claims = null;
+    this.broadcast();
+    this.setTimer(FLOWER_MS, () => {
+      place();
+      this.broadcast();
+      this.setTimer(FLOWER_DRAW_MS, refill);
+    });
   }
 
   // 八仙過海 / 七搶一 (各 8 台)，成立即結束本局
@@ -578,9 +597,14 @@ class Room {
 
   doDraw(i) {
     this.kongDraw = false;
-    this.drawFor(i, false);
-    if (this.flowerWin()) return;
-    this.enterDiscard(i);
+    this.afterBack = false;
+    const s = this.seats[i];
+    s.drawn = this.wall.shift();
+    s.hand.push(s.drawn);
+    this.flowerStep(i, () => {
+      if (this.flowerWin()) return;
+      this.enterDiscard(i);
+    });
   }
 
   // draw=true 摸最後一張牌繼續；false 不摸，直接流局
@@ -663,7 +687,7 @@ class Room {
     return G.evaluate({
       hand, melds: s.melds, flowers: s.flowers,
       seatWind: (i - this.dealer + 4) % 4, roundWind: this.round,
-      selfDraw, winTile, kongDraw: this.kongDraw, haidi: this.wall.length <= DEAD_WALL,
+      selfDraw, winTile, kongDraw: this.kongDraw || !!this.afterBack, haidi: this.wall.length <= DEAD_WALL,
       migi: s.migi, yan: s.yan, robKong: !!(this.last && this.last.rob && tile != null),
     });
   }
@@ -814,7 +838,7 @@ class Room {
 
   // 自摸特效的內容：胡牌的整副牌 (摸進的牌放最右)，以及要顯示的文字
   // 第一行：4 台以上的牌型 (用 + 連接)；第二行：門清一摸三 (門清自摸 + 不求人) 或 自摸
-  zimoFx(win) {
+  zimoFx(win, gangZimo = false) {
     const s = this.seats[win.winner];
     const items = win.r.items;
     const big = items.filter((x) => x.tai >= 4).map((x) => x.name);
@@ -826,7 +850,7 @@ class Room {
       hand: sortTiles(hand), drawn: drawn != null ? drawn : null,
       melds: s.melds.map((m) => ({ type: m.type, tiles: m.tiles, claimed: m.claimed })),
       flowers: s.flowers,
-      lines: [...(big.length ? [big.join('+')] : []), mq ? '門清一摸三' : '自摸'],
+      lines: win.special ? [win.special] : [...(big.length ? [big.join('+')] : []), ...(gangZimo && mq ? ['門清一摸三'] : []), gangZimo ? '槓上自摸' : mq ? '門清一摸三' : '自摸'],
     };
   }
 
@@ -855,6 +879,7 @@ class Room {
     s.drawn = null;
     this.last = { tile, from: i };
     this.kongDraw = false;
+    this.afterBack = false;
     this.openClaim();
   }
 
@@ -938,14 +963,18 @@ class Room {
     const s = this.seats[i];
     s.drawn = null;
     if (this.wall.length <= DEAD_WALL) return this.endHand(null);
-    this.drawFor(i, true);
-    if (this.flowerWin()) return;
     this.kongDraw = true;
-    if (exposed && s.drawn != null && !s.noRon && this.evalWin(i, null, true)) {
-      s.noRon = true;
-      this.sys(`${s.name} 明槓後摸到胡牌，不能自摸，進入過水`);
-    }
-    this.enterDiscard(i);
+    this.afterBack = true;
+    s.drawn = this.wall.pop();
+    s.hand.push(s.drawn);
+    this.flowerStep(i, () => {
+      if (this.flowerWin()) return;
+      if (exposed && s.drawn != null && !s.noRon && this.evalWin(i, null, true)) {
+        s.noRon = true;
+        this.sys(`${s.name} 明槓後摸到胡牌，不能自摸，進入過水`);
+      }
+      this.enterDiscard(i);
+    });
   }
 
   openClaim() {
@@ -1095,14 +1124,17 @@ class Room {
     s.forbid = type === 'kong' ? null : this.forbiddenAfterCall(tile, type, tiles || []);
     if (type === 'kong') return this.afterKong(p, true);
     this.kongDraw = false;
+    this.afterBack = false;
     this.enterDiscard(p);
   }
 
   // ----- 結算 -----
   endHand(win) {
     if (win) {
-      const kind = win.special ? 'special' : win.selfDraw ? 'zimo' : this.last && this.last.rob ? 'rob' : 'hu';
-      this.say(win.winner, kind, win.tile, win.special || null, kind === 'zimo' ? this.zimoFx(win) : null);
+      const kind = win.special || win.selfDraw ? 'zimo' : this.last && this.last.rob ? 'rob' : 'hu';
+      // 槓牌或補花 (從牌尾補牌) 後自摸：喊「槓上自摸」
+      const gangZimo = kind === 'zimo' && !win.special && (this.kongDraw || this.afterBack);
+      this.say(win.winner, kind, win.tile, win.special || (gangZimo ? '槓上自摸' : null), kind === 'zimo' ? this.zimoFx(win, gangZimo) : null);
     }
     clearTimeout(this.timer);
     this.seq++;

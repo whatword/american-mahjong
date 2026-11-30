@@ -12,6 +12,7 @@ const files = fs.readdirSync(__dirname)
   .filter((f) => !filters.length || filters.some((k) => f.includes(k)))
   .sort();
 
+process.env.FLOWER_MS = process.env.FLOWER_MS ?? '0'; // 測試不等補花動畫
 const results = [];
 for (const f of files) {
   const t0 = Date.now();

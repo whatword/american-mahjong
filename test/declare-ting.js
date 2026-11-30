@@ -28,7 +28,7 @@ r.say = (i, kind, tile, text, fx) => { says.push({ i, kind, tile }); origSay(i, 
 r.handle(0, { type: 'discard', tile: 33, ting: true });
 ok(s.ting === true && !s.yan, '宣告聽成功（尚未眼牌）');
 ok(r.view(1).seats[0].ting === false, '其他人看不到我已按聽');
-ok(says[says.length - 1].kind === 'discard', '宣告聽牌不喊聽牌特效');
+ok(says.filter((x) => x.kind !== 'flower').pop().kind === 'discard', '宣告聽牌不喊聽牌特效');
 ok(!r.isAuto(0), '聽牌後尚未眼牌，不會自動摸打');
 s.viewSeat = 2;
 ok(r.viewForPlayer(0).you === 0 && !r.viewForPlayer(0).tingViewer, '聽牌後尚未眼牌，不能切換觀察者視角');
@@ -58,7 +58,8 @@ r.handle(0, { type: 'yan', tile: 27 });
 ok(!s.yan && s.hand.includes(27), '打出後沒聽牌的牌不能眼牌');
 r.handle(0, { type: 'yan', tile: 12 });
 ok(s.yan === true, '宣告眼牌成功');
-ok(says[says.length - 1].kind === 'yan' && says[says.length - 1].tile === 12, '眼牌時喊牌為 yan（眼牌！）');
+const lastSay = says.filter((x) => x.kind !== 'flower').pop(); // 下一家補花也會喊「花」，不算
+ok(lastSay.kind === 'yan' && lastSay.tile === 12, '眼牌時喊牌為 yan（眼牌！）');
 ok(r.view(1).seats[0].yan === true, '其他人看得到我已眼牌');
 ok(!r.viewForPlayer(0).spectating && r.viewForPlayer(0).you === 0, '預設看自己的牌');
 s.viewSeat = 2;
