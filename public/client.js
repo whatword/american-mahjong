@@ -927,7 +927,7 @@ function renderTing(myTurn) {
       // 剩幾張 + 預估台數 (胡 = 別人打出、摸 = 自摸)
       const info = document.createElement('span');
       info.className = 'tinfo';
-      info.innerHTML = `<span>${w.left}張</span><span class="ttai">胡${w.ron}・摸${w.tsumo}台</span>`;
+      info.innerHTML = `<span>${w.left}張</span><span class="ttai">${w.ron}台</span>`;
       cell.appendChild(info);
       d.appendChild(cell);
     }
