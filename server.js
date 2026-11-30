@@ -646,7 +646,7 @@ class Room {
   // MIGI：全桌前 8 張捨牌內、無人吃碰槓，打出某張後即聽牌者可宣告
   migiOptions(i) {
     const s = this.seats[i];
-    if (s.migi || this.called || this.discardCount >= 8 || s.melds.length > 0) return [];
+    if (i === this.dealer || s.migi || this.called || this.discardCount >= 8 || s.melds.length > 0) return [];
     const res = [];
     for (const t of new Set(s.hand)) {
       const rest = s.hand.slice();
