@@ -486,8 +486,36 @@ class Room {
     return forced ? FORCED_PICK_MS : PICK_MS;
   }
 
+  // check
+  checkPicks(i) {
+    const s = this.seats[i];
+    const slots = [];
+    for (let p = 0; p < 4; p++) {
+      if (p === i) continue;
+      const opts = [];
+      this.seats[p].cover.forEach((t, k) => { if (t !== null) opts.push({ p, k, t }); });
+      slots.push(opts);
+    }
+    const unseen = AI.unseenCounts(this, i);
+    const mc = s.melds.length;
+    let best = null;
+    for (const a of slots[0]) for (const b of slots[1]) for (const c of slots[2]) {
+      const hand = s.hand.concat([a.t, b.t, c.t]);
+      const sh = AI.handShanten(hand, mc);
+      if (best && sh > best.sh) continue;
+      let uk = 0;
+      for (let t = 0; t < 34; t++) if (unseen[t] > 0 && AI.handShanten(hand.concat(t), mc) < sh) uk += unseen[t];
+      if (!best || sh < best.sh || uk > best.uk) best = { sh, uk, picks: { [a.p]: a.k, [b.p]: b.k, [c.p]: c.k } };
+    }
+    return best && best.picks;
+  }
   autoPick(i) {
     if (this.phase !== 'swapPick' || this.turn !== i) return;
+    const cs = this.seats[i];
+    if (cs && !cs.bot && cs.ws && cs.ws.check) {
+      const cp = this.checkPicks(i);
+      if (cp) return this.doPick(i, cp);
+    }
     const picks = {};
     for (let p = 0; p < 4; p++) {
       if (p === i) continue;
@@ -1462,7 +1490,32 @@ class Room {
   }
 
   // 已眼牌／MIGI 的玩家可以像觀戰者一樣切換視角，看其他人的手牌 (自動摸打不需要操作)
+  // check
+  checkInfo(i) {
+    if (!this.wall) return null;
+    const opps = [];
+    for (let p = 0; p < 4; p++) {
+      const o = this.seats[p];
+      if (p === i || !o || !o.hand) continue;
+      let hand = o.hand;
+      if (hand.length % 3 === 2) {
+        if (o.drawn == null || !hand.includes(o.drawn)) continue;
+        hand = hand.slice();
+        hand.splice(hand.indexOf(o.drawn), 1);
+      }
+      if (hand.length % 3 !== 1 || hand.some(G.isFlower)) continue;
+      const w = G.waits(hand, o.melds.length);
+      if (w.length) opps.push({ seat: p, waits: w });
+    }
+    return { opps };
+  }
   viewForPlayer(i) {
+    const v = this.viewForPlayerBase(i);
+    const s = this.seats[i];
+    if (s && s.ws && s.ws.check && this.state === 'playing') v.check = this.checkInfo(i);
+    return v;
+  }
+  viewForPlayerBase(i) {
     const s = this.seats[i];
     const vs = s && (s.yan || s.migi) && this.phase !== 'over' ? s.viewSeat : null;
     if (vs == null || vs === i || !this.seats[vs]) return this.view(i);
@@ -1595,6 +1648,7 @@ wss.on('connection', (ws) => {
         if (c !== ws && c.user && c.user.email === email) { send(c, { type: 'kicked' }); c.close(); }
       }
       ws.user = { name, email };
+      ws.check = msg.check === 'all'; // check
       Stats.rename(email, name); // 計分板顯示這個 email 最新登入的暱稱
       send(ws, { type: 'loggedIn', me: ws.user, version: assetVersion() });
       return sendHall(ws);

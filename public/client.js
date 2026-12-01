@@ -67,6 +67,7 @@ function patchChildren(parent, nodes) {
   for (let k = nodes.length; k < old.length; k++) old[k].remove();
 }
 
+const CHECK = new URLSearchParams(location.search).get('check') === 'all'; // check
 function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
 
 // ---------- 登入 ----------
@@ -102,7 +103,7 @@ function connect(name, email) {
   $('loginBtn').disabled = true;
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   ws = new WebSocket(`${proto}://${location.host}`);
-  ws.onopen = () => send({ type: 'login', name, email });
+  ws.onopen = () => send({ type: 'login', name, email, check: CHECK ? 'all' : undefined });
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
     if (m.type === 'loggedIn') {
@@ -679,6 +680,14 @@ function renderGame() {
       hc.className = 'hcount';
       hc.textContent = `🀫 ${s.handCount} 張`;
       el.appendChild(hc);
+      const cw = CHECK && S.check && S.check.opps.find((o) => o.seat === i);
+      if (cw) {
+        const cd = document.createElement('div');
+        cd.className = 'check-wait';
+        cd.append('聽：');
+        cw.waits.forEach((t) => cd.appendChild(tileEl(t, 'sm')));
+        el.appendChild(cd);
+      }
       const backs = document.createElement('div');
       backs.className = 'backs' + (S.phase === 'over' && s.hand ? ' revealed' : '');
       if (S.phase === 'over' && s.hand) s.hand.forEach((t) => backs.appendChild(tileEl(t, 'sm')));

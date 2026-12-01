@@ -3199,3 +3199,6 @@ button.danger {
   margin: 0 0 14px;
   text-align: center;
 }
+
+/* check */
+.check-wait { display: flex; flex-wrap: wrap; align-items: center; gap: 1px; color: #ffd24d; font-size: 12px; }
