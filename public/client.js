@@ -1522,7 +1522,7 @@ function showSay(m) {
   sayEls[m.seat] = el;
   $('sayLayer').appendChild(el);
   placeSay(el, anchor, k);
-  setTimeout(() => { el.classList.add('out'); setTimeout(() => { el.remove(); if (sayEls[m.seat] === el) delete sayEls[m.seat]; }, 250); }, win ? 2200 : m.kind === 'chat' ? 3000 : call || m.kind === 'migi' || m.kind === 'ting' || m.kind === 'yan' ? 1600 : 1300);
+  setTimeout(() => { el.classList.add('out'); setTimeout(() => { el.remove(); if (sayEls[m.seat] === el) delete sayEls[m.seat]; }, 250); }, win ? 2200 : m.kind === 'chat' ? 3000 : call || m.kind === 'migi' || m.kind === 'ting' || m.kind === 'yan' ? 800 : 1300);
 }
 
 // ---------- 自摸特效 ----------

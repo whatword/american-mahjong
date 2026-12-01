@@ -30,7 +30,7 @@ const FORCED_PICK_MS = Number(process.env.FORCED_PICK_MS ?? 1500); // 每家都�
 const MAX_SWAPS = 2;
 const MIGI_ASK_MS = 15000; // 換牌後已聽牌者決定是否 MIGI 的時間
 const BOT_DELAY = Number(process.env.BOT_DELAY ?? 700);
-const FLOWER_MS = Number(process.env.FLOWER_MS ?? 700); // 補花：花牌留在手牌的展示時間 (0 = 不等待，測試用)
+const FLOWER_MS = Number(process.env.FLOWER_MS ?? 350); // 補花：花牌留在手牌的展示時間 (0 = 不等待，測試用)
 const FLOWER_DRAW_MS = Math.round(FLOWER_MS * 0.6); // 花牌放進花區、喊「花」後，到補牌的間隔
 
 // ---------- 靜態檔案 ----------
