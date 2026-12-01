@@ -606,8 +606,6 @@ button:disabled {
   grid-template-rows: repeat(3, 1fr);
   padding: 5px;
   place-items: center;
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
 }
 
 /* 六面的 3D 位置（邊長一半 = 20px） */
@@ -3201,4 +3199,6 @@ button.danger {
 }
 
 /* check */
-.check-wait { display: flex; flex-wrap: wrap; align-items: center; gap: 1px; color: #ffd24d; font-size: 12px; }
+#actions button.rbtn.rec,
+#actions .chiopt.rec { box-shadow: 0 0 0 3px #ffd24d, 0 0 14px #ffd24d; }
+#actions .rec-tip { color: #ffd24d; }

@@ -67,7 +67,7 @@ function patchChildren(parent, nodes) {
   for (let k = nodes.length; k < old.length; k++) old[k].remove();
 }
 
-const CHECK = new URLSearchParams(location.search).get('check') === 'all'; // check
+const CHECK = new URLSearchParams(location.search).get('check') === 'auto'; // check
 function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
 
 // ---------- 登入 ----------
@@ -103,7 +103,7 @@ function connect(name, email) {
   $('loginBtn').disabled = true;
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   ws = new WebSocket(`${proto}://${location.host}`);
-  ws.onopen = () => send({ type: 'login', name, email, check: CHECK ? 'all' : undefined });
+  ws.onopen = () => send({ type: 'login', name, email, check: CHECK ? 'auto' : undefined });
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
     if (m.type === 'loggedIn') {
@@ -680,14 +680,6 @@ function renderGame() {
       hc.className = 'hcount';
       hc.textContent = `🀫 ${s.handCount} 張`;
       el.appendChild(hc);
-      const cw = CHECK && S.check && S.check.opps.find((o) => o.seat === i);
-      if (cw) {
-        const cd = document.createElement('div');
-        cd.className = 'check-wait';
-        cd.append('聽：');
-        cw.waits.forEach((t) => cd.appendChild(tileEl(t, 'sm')));
-        el.appendChild(cd);
-      }
       const backs = document.createElement('div');
       backs.className = 'backs' + (S.phase === 'over' && s.hand ? ' revealed' : '');
       if (S.phase === 'over' && s.hand) s.hand.forEach((t) => backs.appendChild(tileEl(t, 'sm')));
@@ -792,6 +784,9 @@ function renderGame() {
   }
   if (!myTurn || !eyeOn) askedKey = null;
   const recMarked = { done: false };
+  // check
+  const swapHint = CHECK && eyeOn && swapMode && S.swapHint ? S.swapHint : null;
+  const swapRec = swapHint && (S.phase === 'swapSelect' || swapHint.swap) ? { left: swapHint.tiles.reduce((m, t) => ((m[t] = (m[t] || 0) + 1), m), {}) } : null;
   if (!isSpectator && !S.seats[me].bot) {
     const tg = document.createElement('button');
     const on = !!S.seats[me].auto;
@@ -880,6 +875,10 @@ function renderGame() {
         if (selected === idx) { selected = null; send(mo && migiChoice === 'yes' ? { type: 'discard', tile: t, migi: true } : { type: 'discard', tile: t }); }
         else { selected = idx; renderGame(); }
       };
+    }
+    if (swapRec && swapRec.left[t] > 0) {
+      swapRec.left[t]--;
+      e.appendChild(Object.assign(document.createElement('span'), { className: 'eye-mark rec', textContent: '🤖換', title: '電腦推薦蓋這張' }));
     }
     if (adv) {
       // 只是標示，不會讓牌進入選取狀態
@@ -1035,6 +1034,15 @@ function claimRelated() {
   (o.chi || []).forEach((p) => p.forEach((t) => set.add(t)));
   return set.size ? set : null;
 }
+// check
+function swapTip(box, row) {
+  const h = CHECK && eyeOn ? S.swapHint : null;
+  if (!h) return;
+  const names = h.tiles.map(tileName).join(' ');
+  const text = S.phase === 'swapAsk' ? (h.swap ? `推薦：換（蓋 ${names}）` : '推薦：不換') : `推薦蓋：${names}`;
+  if (S.phase === 'swapAsk') { const b = row.querySelector(h.swap ? 'button.rbtn.swap' : 'button.rbtn.swapno'); if (b) b.classList.add('rec'); }
+  box.appendChild(Object.assign(document.createElement('span'), { className: 'hint rec-tip', textContent: text }));
+}
 // 先畫到暫存容器，內容沒變就保留舊按鈕，避免點擊途中按鈕被重建而失效
 function renderActions() {
   const real = $('actions');
@@ -1081,6 +1089,7 @@ function renderActionsInto(box) {
     });
     roundBtn(row, '不換', 'pass swapno', true, () => send({ type: 'skipswap' }));
     box.appendChild(row);
+    swapTip(box, row);
     return;
   }
   if (S.phase === 'swapSelect') {
@@ -1089,6 +1098,7 @@ function renderActionsInto(box) {
     row.className = 'claimbtns';
     roundBtn(row, '換', 'swap', swapSel.length === 3, () => send({ type: 'cover', tiles: swapSel.map((k) => S.hand[k]) }));
     box.appendChild(row);
+    swapTip(box, row);
     return;
   }
   if (S.phase === 'migiAsk') {
@@ -1208,6 +1218,8 @@ function renderActionsInto(box) {
     const lt = S.last.tile;
     const chi = o.chi || [];
     const done = (msg) => { claimPick = null; send(msg); };
+    // check
+    const hint = CHECK && eyeOn ? S.claim.hint : null;
     // 五個圓形按鈕：可以做的亮起來，不能做的灰掉不能點
     const row = document.createElement('div');
     row.className = 'claimbtns';
@@ -1228,6 +1240,7 @@ function renderActionsInto(box) {
         d.className = 'chiopt';
         [a, lt, b].forEach((t, k) => d.appendChild(tileEl(t, 'sm' + (k === 1 ? ' claimed' : ''))));
         d.onclick = () => done({ type: 'chi', tiles: p });
+        if (hint && hint.type === 'chi' && hint.tiles && [...hint.tiles].sort((x, y) => x - y).join() === [a, b].join()) d.classList.add('rec');
         pick.appendChild(d);
       });
       row.appendChild(pick);
@@ -1240,7 +1253,16 @@ function renderActionsInto(box) {
     }
     // 可以胡別人的牌時，不胡就是「過水」
     round(o.hu ? '過水' : '過', 'pass' + (o.hu ? ' guoshui' : ''), !o.forced, () => done({ type: 'pass' }));
-    box.appendChild(row);
+    if (hint) {
+      const b = row.querySelector('button.rbtn.' + hint.type);
+      if (b) b.classList.add('rec');
+      const names = { hu: '胡', pong: '碰', kong: '槓', chi: '吃', pass: o.hu ? '過水' : '過' };
+      const tip = document.createElement('span');
+      tip.className = 'hint rec-tip';
+      tip.textContent = `推薦：${names[hint.type]}${hint.type === 'chi' && hint.tiles ? '（' + [...hint.tiles, lt].sort((x, y) => x - y).map(tileName).join(' ') + '）' : ''}`;
+      box.appendChild(row);
+      box.appendChild(tip);
+    } else box.appendChild(row);
     if (o.forced) box.appendChild(Object.assign(document.createElement('span'), { className: 'hint', textContent: '已眼牌／MIGI，必須胡牌' }));
   } else if (S.phase === 'claim' && S.claim && S.claim.resp) {
     box.innerHTML = '<span class="hint">已選擇，等待其他玩家…</span>';

@@ -208,6 +208,293 @@ function chooseDiscard(room, seat, candidates) {
   return best;
 }
 
+// 對手已聽的牌 (只看 16 張待出牌狀態) 一律避開；進張數只算牌牆裡真的還沒摸的牌
+function opponentWaits(room, seat) {
+  const res = {};
+  for (let p = 0; p < 4; p++) {
+    const o = room.seats[p];
+    if (p === seat || !o || !o.hand || o.hand.length % 3 !== 1 || o.hand.some(G.isFlower)) continue;
+    const w = G.waits(o.hand, o.melds.length);
+    if (w.length) res[p] = w;
+  }
+  return res;
+}
+// 牌牆裡還沒摸的牌 (不含海底保留牌) 各有幾張
+function liveCounts(room) {
+  const live = new Array(34).fill(0);
+  for (const t of room.wall.slice(0, Math.max(0, room.wall.length - 16))) if (t < 34) live[t]++;
+  return live;
+}
+// 台數：hand 不含胡的那張 w
+function winTai(room, seat, hand, melds, w, selfDraw) {
+  const s = room.seats[seat];
+  const r = G.evaluate({
+    hand: [...hand, w], melds, flowers: s.flowers,
+    seatWind: (seat - room.dealer + 4) % 4, roundWind: room.round,
+    selfDraw, winTile: w, kongDraw: false, haidi: false, migi: s.migi, yan: s.yan,
+  });
+  return r ? r.tai : 0;
+}
+// 還沒聽牌時的台數潛力 (粗估)：清一色／混一色、三元牌／風牌的刻子或對子、門清
+function potentialTai(room, seat, hand, melds) {
+  const c = new Array(34).fill(0);
+  let n = 0;
+  for (const t of hand) { c[t]++; n++; }
+  for (const m of melds) for (const t of m.tiles) { c[t]++; n++; }
+  if (!n) return 0;
+  const suit = [0, 0, 0];
+  let honors = 0;
+  for (let t = 0; t < 34; t++) { if (t < 27) suit[Math.floor(t / 9)] += c[t]; else honors += c[t]; }
+  const best = Math.max(...suit);
+  let tai = 0;
+  const share = (best + honors) / n;
+  const full = honors === n ? 16 : honors > 0 ? 4 : 8;
+  if (share === 1) tai += full;
+  else if (share >= 0.85) tai += full * 0.5;
+  const seatWind = (seat - room.dealer + 4) % 4;
+  for (const v of [31, 32, 33, 27 + room.round, 27 + seatWind]) {
+    if (c[v] >= 3) tai += 1;
+    else if (c[v] === 2) tai += 0.4;
+  }
+  if (melds.every((m) => m.type === 'angang')) tai += 1;
+  return tai;
+}
+const TAI_W = 10; // 聽牌時每張胡牌 × 台數 × TAI_W；沒聽牌時潛力台數 × 25
+// 打完牌 (等摸牌) 的手牌：台數加成。聽牌 = 每個胡牌的剩餘張數 × 台數；沒聽牌 = 台數潛力
+function taiBonus(room, seat, hand, melds, sh, live) {
+  if (sh === 0) {
+    let sum = 0;
+    for (const w of G.waits(hand, melds.length)) {
+      if (!live[w]) continue;
+      const tai = (winTai(room, seat, hand, melds, w, false) + winTai(room, seat, hand, melds, w, true)) / 2;
+      sum += live[w] * tai * TAI_W;
+    }
+    return sum;
+  }
+  return 25 * potentialTai(room, seat, hand, melds);
+}
+// 有人打出 t：誰會吃碰？(用電腦對手自己的判斷，碰比吃優先)
+// from: 打牌的人，drawer: 我 (要算我下次摸牌前牌牆被摸走幾張)，skip: 不會叫牌的人 (自己選擇過)
+// inPool: t 已經在牌河裡 (叫牌階段)；否則暫時放進去，AI 的判斷才會和真的一樣
+// 沒人吃碰：打牌者下家開始每人摸一張；有人吃碰：吃碰的人不摸，他的下家開始摸。
+// between = 我摸牌之前會摸牌的人
+function predictClaim(room, from, t, drawer = from, opts = {}) {
+  const order = [1, 2, 3].map((k) => (from + k) % 4);
+  let claimer = null;
+  const pool = room.seats[from].discards, log = room.discardLog;
+  if (!opts.inPool) { pool.push(t); if (log) log.push({ seat: from, tile: t }); }
+  try {
+    for (const p of order) {
+      if (p === opts.skip) continue;
+      const o = room.claimOptions(p, t, p === order[0]);
+      if (o.hu || !o.any) continue;
+      const r = decideClaim(room, p, o, t);
+      if (r.type === 'pong' || r.type === 'kong') { claimer = p; break; }
+      if (r.type === 'chi' && claimer === null) claimer = p;
+    }
+  } finally {
+    if (!opts.inPool) { pool.pop(); if (log) log.pop(); }
+  }
+  const between = [];
+  for (let p = ((claimer === null ? from : claimer) + 1) % 4; p !== drawer; p = (p + 1) % 4) between.push(p);
+  return { claimer, between };
+}
+// 依牌牆順序預測：先由 between 的人各摸一張，接著輪到我摸；之後每輪 3 家 + 我
+// 花牌：摸到花要從牌尾補，所以牌頭的順序不受影響
+function predictDraws(room, between, nMine) {
+  const wall = room.wall, live = Math.max(0, wall.length - 16);
+  let f = 0, b = 0;
+  const draw = () => {
+    if (f >= live) return null;
+    let x = wall[f++];
+    while (x >= 34) {
+      const i = wall.length - 1 - b++;
+      if (i < live) return null;
+      x = wall[i];
+    }
+    return x;
+  };
+  const firstDraws = {};
+  for (const p of between) firstDraws[p] = draw();
+  const mine = [];
+  for (let k = 0; k < nMine; k++) {
+    if (k > 0) for (let q = 0; q < 3; q++) draw();
+    mine.push(draw());
+  }
+  return { firstDraws, mine };
+}
+// 抽到 x 後最好的打法：回傳打完的向聽數 (16 張，0 = 聽牌) 與打完的手牌；17 張已胡則 win
+function afterDraw(hand, mc, x) {
+  const h = hand.concat(x);
+  if (handShanten(h, mc) === -1) return { win: true, sh: -1, hand: h };
+  let best = null;
+  for (const d of new Set(h)) {
+    const r = h.slice();
+    r.splice(r.indexOf(d), 1);
+    const sh = handShanten(r, mc);
+    if (!best || sh < best.sh) best = { sh, hand: r };
+  }
+  return best;
+}
+// 預測我接下來摸到的牌 (mine)，加減分：胡牌 (台數越大加越多)、向聽數、其他人先自摸
+function lookaheadScore(room, seat, after, melds, pr, between, waits) {
+  const mc = melds.length;
+  let score = 0;
+  for (const p of between) if (waits[p] && pr.firstDraws[p] != null && waits[p].includes(pr.firstDraws[p])) score -= 4000;
+  if (pr.mine[0] == null) return score;
+  const a1 = afterDraw(after, mc, pr.mine[0]);
+  if (a1.win) return score + 20000 + 800 * winTai(room, seat, after, melds, pr.mine[0], true);
+  score -= a1.sh * 800;
+  if (pr.mine[1] != null) {
+    const a2 = afterDraw(a1.hand, mc, pr.mine[1]);
+    score += a2.win ? 8000 + 300 * winTai(room, seat, a1.hand, melds, pr.mine[1], true) : -a2.sh * 300;
+  }
+  return score;
+}
+// 從 hand (要打出一張) 選最佳捨牌。台數越大越好：聽牌時看每張胡牌的台數，沒聽牌看台數潛力
+// nLook：預測往後摸幾張 (打牌推薦 2 張；叫牌比較時 1 張，因為吃碰拿到的那張已經算一張)
+function omniDiscard(room, seat, hand, melds, tiles, live, waits, nLook = 2) {
+  const mc = melds.length;
+  let best = null;
+  for (const t of tiles) {
+    const e = evalDiscard(hand, mc, t, live);
+    const rons = Object.values(waits).filter((w) => w.includes(t)).length;
+    const after = hand.slice();
+    after.splice(after.indexOf(t), 1);
+    let score = -e.sh * 1000 + e.uk * 10 + tieBreak(room, seat, t) - 5000 * rons;
+    if (!rons) {
+      score += taiBonus(room, seat, after, melds, e.sh, live);
+      const pc = predictClaim(room, seat, t);
+      score += lookaheadScore(room, seat, after, melds, predictDraws(room, pc.between, nLook), pc.between, waits);
+    }
+    if (!best || score > best.score) best = { tile: t, ...e, score, rons };
+  }
+  return best;
+}
+function chooseDiscardOmni(room, seat, candidates) {
+  const s = room.seats[seat];
+  const live = liveCounts(room);
+  const waits = opponentWaits(room, seat);
+  const tiles = candidates || [...new Set(s.hand)];
+  const best = omniDiscard(room, seat, s.hand, s.melds, tiles, live, waits);
+  const danger = [], safe = [];
+  if (Object.keys(waits).length) {
+    for (const t of new Set(tiles)) (Object.values(waits).some((w) => w.includes(t)) ? danger : safe).push(t);
+  }
+  return { ...best, danger, safe };
+}
+// 別人打出牌時，自己能吃碰槓胡：推薦動作 (看得到對手手牌與牌牆)
+// 比較「過」和每一種吃／碰／槓：叫牌後再打出最好的一張，算上台數、預測摸牌順序 (吃碰會讓摸牌順序改變)
+function recommendClaim(room, seat, o, tile) {
+  if (o.hu) return { type: 'hu' };
+  const s = room.seats[seat], mc = s.melds.length;
+  const live = liveCounts(room);
+  const waits = opponentWaits(room, seat);
+  const from = room.last.from;
+  // 過和吃碰要用「拿到同樣張數的牌」來比：
+  // 過 = 摸下一張牌 (預測) 打一張，再往後看 1 張；吃碰 = 拿這張牌打一張，再往後看 1 張
+  // (之前「過」沒算下一張摸牌，吃碰等於多看一張牌，所以常常推薦吃碰)
+  const pcs = predictClaim(room, from, tile, seat, { skip: seat, inPool: true });
+  const pr = predictDraws(room, pcs.between, 2);
+  let passScore, passSh;
+  const uk = (h, sh) => { let n = 0; for (let x = 0; x < 34; x++) if (live[x] && handShanten([...h, x], mc) < sh) n += live[x]; return n; };
+  let tsumoPen = 0;
+  for (const p of pcs.between) if (waits[p] && pr.firstDraws[p] != null && waits[p].includes(pr.firstDraws[p])) tsumoPen -= 4000;
+  if (pr.mine[0] == null) {
+    passSh = handShanten(s.hand, mc);
+    passScore = -passSh * 1000 + uk(s.hand, passSh) * 10 + taiBonus(room, seat, s.hand, s.melds, passSh, live) + tsumoPen;
+  } else {
+    const a1 = afterDraw(s.hand, mc, pr.mine[0]);
+    if (a1.win) return { type: 'pass' }; // 過了下一張就自摸
+    passSh = a1.sh;
+    passScore = -a1.sh * 1000 + uk(a1.hand, a1.sh) * 10 + taiBonus(room, seat, a1.hand, s.melds, a1.sh, live) + tsumoPen
+      + lookaheadScore(room, seat, a1.hand, s.melds, { firstDraws: {}, mine: [pr.mine[1]] }, [], waits);
+  }
+  const menqing = s.melds.every((m) => m.type === 'angang');
+  let best = { type: 'pass', score: passScore };
+  const consider = (resp, remove, meld, extraDraw) => {
+    const hand = s.hand.slice();
+    for (const t of remove) hand.splice(hand.indexOf(t), 1);
+    if (extraDraw != null) hand.push(extraDraw);
+    const melds = [...s.melds, meld];
+    const forbid = room.forbiddenAfterCall ? room.forbiddenAfterCall(tile, resp.type, resp.tiles || []) : null;
+    let tiles = [...new Set(hand)].filter((t) => !forbid || !forbid.has(t));
+    if (!tiles.length) tiles = [...new Set(hand)];
+    const r = omniDiscard(room, seat, hand, melds, tiles, live, waits, 1);
+    // 門清時 (和電腦一樣)：吃碰要比「過、摸下一張」的向聽數更低才推薦，否則白白破門清
+    if (r && menqing && resp.type !== 'kong' && r.sh >= passSh) return;
+    if (r && r.score - 50 > best.score) best = { ...resp, score: r.score - 50 }; // 叫牌要明顯比較好才推薦 (會露牌、失去門清)
+  };
+  // 手上已經有暗刻就不碰 (和電腦一樣)：碰只用掉兩張，剩一張孤張，還把暗刻變成明刻
+  if (o.pong && s.hand.filter((t) => t === tile).length < 3) consider({ type: 'pong' }, [tile, tile], { type: 'pong', tiles: [tile, tile, tile] });
+  if (o.kong) {
+    // 槓完從牌尾補牌 (y)。明槓會破門清、暗刻變明刻：
+    // 門清時只有補牌直接胡 (槓上開花) 才推薦；已經有副露 (門清早就破了) 才照一般方式比較
+    let y = null;
+    for (let i = room.wall.length - 1; i >= room.wall.length - 4 && i >= 0; i--) if (room.wall[i] < 34) { y = room.wall[i]; break; }
+    if (y != null) {
+      const rest = s.hand.slice();
+      for (let k = 0; k < 3; k++) rest.splice(rest.indexOf(tile), 1);
+      if (G.canWin([...rest, y], mc + 1)) best = { type: 'kong', score: Infinity };
+      else if (!menqing) consider({ type: 'kong' }, [tile, tile, tile], { type: 'kong', tiles: [tile, tile, tile, tile] }, y);
+    }
+  }
+  for (const pair of o.chi || []) {
+    const [a, b] = pair.slice().sort((x, y2) => x - y2);
+    consider({ type: 'chi', tiles: pair }, pair, { type: 'chi', tiles: [a, tile, b] });
+  }
+  return { type: best.type, tiles: best.tiles };
+}
+// check
+// 其他家的蓋牌：已確定的用真正的蓋牌，還沒確定的用電腦的選法預測 (chooseWorst)
+// 取牌時 (check) 會從三家各挑最好的一張，所以這裡也假設能拿到最好的組合
+function swapHandScore(room, seat, hand, melds, live) {
+  const mc = melds.length;
+  const sh = handShanten(hand, mc);
+  return { sh, base: -sh * 1000 + 25 * potentialTai(room, seat, hand, melds) };
+}
+function swapUk(hand, mc, sh, live) {
+  let uk = 0;
+  for (let x = 0; x < 34; x++) if (live[x] && handShanten([...hand, x], mc) < sh) uk += live[x];
+  return uk;
+}
+function recommendSwap(room, seat) {
+  const s = room.seats[seat], melds = s.melds, mc = melds.length;
+  const live = liveCounts(room);
+  const covers = [];
+  for (let p = 0; p < 4; p++) {
+    if (p === seat) continue;
+    const o = room.seats[p];
+    covers.push(o.confirmed && o.cover ? o.cover.filter((t) => t !== null) : chooseWorst(room, p, 3));
+  }
+  // 候選：最不需要的前 8 張 (依序挑出)，從中選 3 張的所有組合
+  const pool = chooseWorst(room, seat, Math.min(8, s.hand.length));
+  const seen = new Set();
+  let best = null;
+  const cur = swapHandScore(room, seat, s.hand, melds, live);
+  const curScore = cur.base + 10 * swapUk(s.hand, mc, cur.sh, live);
+  for (let a = 0; a < pool.length; a++) for (let b = a + 1; b < pool.length; b++) for (let c = b + 1; c < pool.length; c++) {
+    const cover = [pool[a], pool[b], pool[c]].sort((x, y) => x - y);
+    const k = cover.join();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    const rest = s.hand.slice();
+    for (const t of cover) rest.splice(rest.indexOf(t), 1);
+    // 先只算向聽數，最好的那種才算進張 (省時間)
+    const opts = [];
+    for (const x of new Set(covers[0])) for (const y of new Set(covers[1])) for (const z of new Set(covers[2])) {
+      const h = rest.concat([x, y, z]);
+      opts.push({ h, ...swapHandScore(room, seat, h, melds, live) });
+    }
+    opts.sort((p, q) => q.base - p.base);
+    // 向聽數比目前最佳差就不必再算進張
+    const top = opts[0];
+    if (best && top.sh > best.sh) continue;
+    const score = top.base + 10 * swapUk(top.h, mc, top.sh, live);
+    if (!best || score > best.score) best = { tiles: cover, score, sh: top.sh };
+  }
+  return { swap: !!best && best.score > curScore, tiles: best ? best.tiles : [] };
+}
 // 眼睛提示用：每種可打的牌標成危險 / 安全 (沒有對手威脅時都不標)
 function adviseTiles(room, seat, candidates) {
   const unseen = unseenCounts(room, seat);
@@ -353,4 +640,4 @@ function reviewDiscard(room, seat, tile, candidates) {
   };
 }
 
-module.exports = { adviseTiles, reviewDiscard, decideSwap, threatOf, dangerFor, passedBy, shanten, handShanten, unseenCounts, chooseDiscard, chooseWorst, decideClaim, decideKong, currentState };
+module.exports = { recommendSwap, recommendClaim, predictClaim, predictDraws, chooseDiscardOmni, adviseTiles, reviewDiscard, decideSwap, threatOf, dangerFor, passedBy, shanten, handShanten, unseenCounts, chooseDiscard, chooseWorst, decideClaim, decideKong, currentState };

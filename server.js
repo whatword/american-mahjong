@@ -698,7 +698,7 @@ class Room {
   // MIGI：全桌前 8 張捨牌內、無人吃碰槓，打出某張後即聽牌者可宣告
   migiOptions(i) {
     const s = this.seats[i];
-    if (i === this.dealer || s.migi || this.called || this.discardCount >= 8 || s.melds.length > 0) return [];
+    if (s.migi || this.called || this.discardCount >= 8 || s.melds.length > 0) return [];
     const res = [];
     for (const t of new Set(s.hand)) {
       const rest = s.hand.slice();
@@ -712,11 +712,13 @@ class Room {
     const s = this.seats[i];
     const hand = tile == null ? s.hand : [...s.hand, tile];
     const winTile = tile == null ? s.drawn : tile;
+    // 換完牌莊家第一手 (還沒有人打牌、吃碰槓) 就自摸：算 MIGI 自摸
+    const dealerFirst = selfDraw && i === this.dealer && this.discardCount === 0 && !this.called && s.melds.length === 0;
     return G.evaluate({
       hand, melds: s.melds, flowers: s.flowers,
       seatWind: (i - this.dealer + 4) % 4, roundWind: this.round,
       selfDraw, winTile, kongDraw: this.kongDraw || !!this.afterBack, haidi: this.wall.length <= DEAD_WALL,
-      migi: s.migi, yan: s.yan, robKong: !!(this.last && this.last.rob && tile != null),
+      migi: s.migi || dealerFirst, yan: s.yan, robKong: !!(this.last && this.last.rob && tile != null),
     });
   }
 
@@ -1481,8 +1483,32 @@ class Room {
         ? this.seats.filter((s, p) => p !== i && s && (s.yan || s.migi) && s.viewSeat === i).map((s) => s.name)
         : [];
       if (this.phase === 'migiAsk') { v.migiAsk = this.migiPending.has(i); v.waiting = [...this.migiPending]; }
+      // check
+      const swapTurn = (this.phase === 'swapAsk' && i === this.dealer && this.swapsDone < MAX_SWAPS) || (this.phase === 'swapSelect' && !me.confirmed);
+      if (me.ws && me.ws.check && swapTurn) {
+        const key = `${this.handNo}|${this.phase}|${this.swapsDone}|${me.hand.join(',')}|${this.seats.map((x) => (x.confirmed ? 1 : 0)).join('')}`;
+        if (!this.swapHintCache) this.swapHintCache = {};
+        if (!this.swapHintCache[i] || this.swapHintCache[i].key !== key) {
+          let hint = null;
+          try { hint = AI.recommendSwap(this, i); } catch (e) { console.error('換牌推薦失敗', e.message); }
+          this.swapHintCache[i] = { key, hint };
+        }
+        v.swapHint = this.swapHintCache[i].hint;
+      }
       if (this.phase === 'claim' && this.claims && this.claims[i]) {
         v.claim = { opts: this.claims[i].opts, resp: this.claims[i].resp && this.claims[i].resp.type };
+        // check
+        if (me.ws && me.ws.check && !this.claims[i].resp && this.last) {
+          // 同一個叫牌狀態只算一次 (廣播很頻繁)
+          const key = `${this.handNo}|${this.last.from}|${this.last.tile}|${me.hand.join(',')}|${this.seats.reduce((n, x) => n + x.discards.length + x.melds.length, 0)}`;
+          if (!this.hintCache) this.hintCache = {};
+          if (!this.hintCache[i] || this.hintCache[i].key !== key) {
+            let hint = null;
+            try { hint = AI.recommendClaim(this, i, this.claims[i].opts, this.last.tile); } catch (e) { console.error('叫牌推薦失敗', e.message); }
+            this.hintCache[i] = { key, hint };
+          }
+          v.claim.hint = this.hintCache[i].hint;
+        }
       }
       if (this.phase === 'claim' && this.claims) v.waiting = Object.keys(this.claims).filter((k) => !this.claims[k].resp).map(Number);
     }
@@ -1490,32 +1516,7 @@ class Room {
   }
 
   // 已眼牌／MIGI 的玩家可以像觀戰者一樣切換視角，看其他人的手牌 (自動摸打不需要操作)
-  // check
-  checkInfo(i) {
-    if (!this.wall) return null;
-    const opps = [];
-    for (let p = 0; p < 4; p++) {
-      const o = this.seats[p];
-      if (p === i || !o || !o.hand) continue;
-      let hand = o.hand;
-      if (hand.length % 3 === 2) {
-        if (o.drawn == null || !hand.includes(o.drawn)) continue;
-        hand = hand.slice();
-        hand.splice(hand.indexOf(o.drawn), 1);
-      }
-      if (hand.length % 3 !== 1 || hand.some(G.isFlower)) continue;
-      const w = G.waits(hand, o.melds.length);
-      if (w.length) opps.push({ seat: p, waits: w });
-    }
-    return { opps };
-  }
   viewForPlayer(i) {
-    const v = this.viewForPlayerBase(i);
-    const s = this.seats[i];
-    if (s && s.ws && s.ws.check && this.state === 'playing') v.check = this.checkInfo(i);
-    return v;
-  }
-  viewForPlayerBase(i) {
     const s = this.seats[i];
     const vs = s && (s.yan || s.migi) && this.phase !== 'over' ? s.viewSeat : null;
     if (vs == null || vs === i || !this.seats[vs]) return this.view(i);
@@ -1648,7 +1649,7 @@ wss.on('connection', (ws) => {
         if (c !== ws && c.user && c.user.email === email) { send(c, { type: 'kicked' }); c.close(); }
       }
       ws.user = { name, email };
-      ws.check = msg.check === 'all'; // check
+      ws.check = msg.check === 'auto';
       Stats.rename(email, name); // 計分板顯示這個 email 最新登入的暱稱
       send(ws, { type: 'loggedIn', me: ws.user, version: assetVersion() });
       return sendHall(ws);
@@ -1744,8 +1745,10 @@ wss.on('connection', (ws) => {
         if (room.phase !== 'discard' || room.turn !== seat) break;
         const allowed = [...new Set(room.allowedDiscards(seat))];
         const s = room.seats[seat];
-        const tile = s.migi || s.yan ? s.drawn : AI.chooseDiscard(room, seat, allowed).tile;
-        const adv = AI.adviseTiles(room, seat, allowed);
+        // check
+        const omni = ws.check && !s.migi && !s.yan ? AI.chooseDiscardOmni(room, seat, allowed) : null;
+        const tile = omni ? omni.tile : s.migi || s.yan ? s.drawn : AI.chooseDiscard(room, seat, allowed).tile;
+        const adv = omni || AI.adviseTiles(room, seat, allowed);
         send(ws, { type: 'recommend', tile, danger: adv.danger, safe: adv.safe, key: msg.key });
         break;
       }
