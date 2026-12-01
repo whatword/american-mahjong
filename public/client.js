@@ -103,7 +103,7 @@ function connect(name, email) {
   $('loginBtn').disabled = true;
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   ws = new WebSocket(`${proto}://${location.host}`);
-  ws.onopen = () => send({ type: 'login', name, email, check: CHECK ? 'auto' : undefined });
+  ws.onopen = () => { send({ type: 'login', name, email, check: CHECK ? 'auto' : undefined }); if (eyeOn) send({ type: 'eye', on: true }); };
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
     if (m.type === 'loggedIn') {
@@ -775,7 +775,7 @@ function renderGame() {
   const lampEl = mm.querySelector('#tingLamp');
   if (lampEl) lampEl.onclick = (ev) => { ev.stopPropagation(); tingOpen = !tingOpen; renderGame(); };
   const eyeEl = mm.querySelector('#eyeBtn');
-  if (eyeEl) eyeEl.onclick = (ev) => { ev.stopPropagation(); eyeOn = !eyeOn; renderGame(); };
+  if (eyeEl) eyeEl.onclick = (ev) => { ev.stopPropagation(); eyeOn = !eyeOn; send({ type: 'eye', on: eyeOn }); renderGame(); };
   // 眼睛開啟時，輪到自己就向伺服器要建議 (每個手牌狀態只問一次)
   const adviceKey = `${(S.hand || []).join(',')}|${S.drawn}`;
   const haveAdvice = !!(advice && advice.key === adviceKey);

@@ -512,7 +512,7 @@ class Room {
   autoPick(i) {
     if (this.phase !== 'swapPick' || this.turn !== i) return;
     const cs = this.seats[i];
-    if (cs && !cs.bot && cs.ws && cs.ws.check) {
+    if (cs && !cs.bot && cs.ws && cs.ws.check && cs.ws.eye) {
       const cp = this.checkPicks(i);
       if (cp) return this.doPick(i, cp);
     }
@@ -1655,6 +1655,9 @@ wss.on('connection', (ws) => {
       return sendHall(ws);
     }
     if (!ws.user) return;
+
+    // 牌面提示 (ℹ️) 開關：只在 check 模式下，自動取牌才會用 checkPicks
+    if (msg.type === 'eye') { ws.eye = !!msg.on; return; }
 
     // 個人化頁面：下載打牌習慣 (md = 附 AI 分析指示的檔案，json = 原始資料)；只能下載自己登入帳號的紀錄
     if (msg.type === 'habitExport') {
