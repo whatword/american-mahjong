@@ -586,9 +586,11 @@ function renderGame() {
   updateUnread();
   const isSpectator = !!S.spectating;
   const me = S.you;
-  const swapMode = ((S.phase === 'swapSelect' && !S.seats[me].confirmed) || (S.phase === 'swapAsk' && S.dealer === me && S.swapLeft > 0)) && !isSpectator; // 我正在選要蓋的 3 張牌
+  const swapMode = ((S.phase === 'swapSelect' && !S.seats[me].confirmed) || (S.phase === 'swapAsk' && S.swapLeft > 0)) && !isSpectator; // 我正在選要蓋的 3 張牌
   const pickMode = false; // 取牌改為系統自動隨機取；原條件：S.phase === 'swapPick' && S.turn === me && !isSpectator; // 輪到我取牌
-  const key = `${S.handNo}-${S.phase}-${S.swapLeft}-${pickMode ? S.turn : ''}`;
+  // swapAsk 與 swapSelect 視為同一階段，讓非莊家在莊家按換牌前先選的牌不會被清掉
+  const keyPhase = (S.phase === 'swapAsk' || S.phase === 'swapSelect') ? 'swapSel' : S.phase;
+  const key = `${S.handNo}-${keyPhase}-${S.swapLeft}-${pickMode ? S.turn : ''}`;
   if (key !== swapKey) { swapKey = key; swapSel = []; swapPicks = {}; }
   // 換牌取牌：某一家只剩一張蓋牌可取時，直接幫玩家選好
   const forcedPicks = [];
@@ -1079,7 +1081,15 @@ function renderActionsInto(box) {
   if (S.phase === 'seatPick') return;
   if (S.phase === 'dice') return;
   if (S.phase === 'swapAsk') {
-    if (S.dealer !== S.you) return;
+    if (S.spectating) return;
+    if (S.dealer !== S.you) {
+      // 非莊家可先選牌，但要等莊家按換牌才能按
+      const wrow = document.createElement('div');
+      wrow.className = 'claimbtns';
+      roundBtn(wrow, '換', 'swap', false, () => {});
+      box.appendChild(wrow);
+      return;
+    }
     const row = document.createElement('div');
     row.className = 'claimbtns';
     roundBtn(row, '換', 'swap', swapSel.length === 3, () => {
