@@ -275,6 +275,9 @@ function finalize(all) {
 // 骰規：依本局開門骰子 (3 顆)
 // 連號 (123 234 345 456 561 612) → 加 2 台
 // 三顆相同 (豹子) → 整筆金額 ×2，也就是 (底 + 台數 × 台錢) × 2，連底錢一起加倍
+// 全紅 (114 144 444) → 加 2 台
+// 奇數骰 (全為奇數 1/3/5，且非豹子、非順子) → 加 2 台
+// 偶數骰 (全為偶數 2/4/6，且非豹子、非順子) → 加 2 台
 // 回傳 { tai: 加幾台, mult: 金額倍數 }
 function diceRule(values) {
   if (!Array.isArray(values) || values.length !== 3) return null;
@@ -282,6 +285,9 @@ function diceRule(values) {
   if (a === b && b === c) return { kind: 'triple', name: `骰規 豹子 ${values.join('')}`, text: '(底 + 台) ×2', tai: 0, mult: 2 };
   const key = `${a}${b}${c}`;
   if (['123', '234', '345', '456', '156', '126'].includes(key)) return { kind: 'straight', name: `骰規 順子 ${values.join('')}`, text: '+2 台', tai: 2, mult: 1 };
+  if (['114', '144'].includes(key)) return { kind: 'allRed', name: `骰規 全紅 ${values.join('')}`, text: '+2 台', tai: 2, mult: 1 };
+  if ([a, b, c].every((v) => v % 2 === 1)) return { kind: 'allOdd', name: `骰規 奇數骰 ${values.join('')}`, text: '+2 台', tai: 2, mult: 1 };
+  if ([a, b, c].every((v) => v % 2 === 0)) return { kind: 'allEven', name: `骰規 偶數骰 ${values.join('')}`, text: '+2 台', tai: 2, mult: 1 };
   return null;
 }
 

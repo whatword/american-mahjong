@@ -7,7 +7,13 @@ const G=require('../game.js');
 // 骰規判定
 for (const v of [[1,2,3],[3,2,4],[5,4,3],[6,4,5],[5,6,1],[6,1,2],[2,1,6]]) ok(G.diceRule(v)?.kind==='straight','順子 '+v.join(''));
 for (const v of [[1,1,1],[6,6,6]]) ok(G.diceRule(v)?.kind==='triple','豹子 '+v.join(''));
-for (const v of [[1,2,4],[1,3,5],[2,2,3],[4,5,1],[1,2,5]]) ok(G.diceRule(v)===null,'無骰規 '+v.join(''));
+// 全紅：114 144 444
+for (const v of [[1,1,4],[1,4,4],[4,4,1],[4,1,4]]) ok(G.diceRule(v)?.kind==='allRed','全紅 '+v.join(''));
+// 奇數骰：三顆全為奇數 (1/3/5)，非豹子、非順子
+for (const v of [[1,1,3],[1,1,5],[1,3,3],[1,5,5],[1,3,5],[3,3,5],[3,5,5],[5,3,1]]) ok(G.diceRule(v)?.kind==='allOdd','奇數骰 '+v.join(''));
+// 偶數骰：三顆全為偶數 (2/4/6)，非豹子、非順子
+for (const v of [[2,2,4],[2,2,6],[2,4,4],[2,6,6],[2,4,6],[4,4,6],[4,6,6],[6,4,2]]) ok(G.diceRule(v)?.kind==='allEven','偶數骰 '+v.join(''));
+for (const v of [[1,2,4],[2,2,3],[4,5,1],[1,2,5],[1,3,6],[2,3,5]]) ok(G.diceRule(v)===null,'無骰規 '+v.join(''));
 // 蓋牌選位
 const r=new Room('x');
 for(let i=0;i<4;i++)r.seats[i]={name:'ABCD'[i],bot:false,ws:{readyState:3,ctx:{seat:i}},hand:[],melds:[],flowers:[],discards:[]};
@@ -36,4 +42,7 @@ res=settle([4,5,6],3,0,1,2,false); ok(res.delta[2]===-(50+5*20)&&res.tai===5,'�
 res=settle([2,2,2],3,0,1,0,false); ok(res.delta[0]===-((50+(3+1)*20)*2)&&res.tai===4,'豹子含莊家台：(50 + 4×20) × 2 = 260 → '+res.delta[0]);
 res=settle([6,1,2],2,0,1,-1,true); ok(res.delta[0]===-(50+(2+1+2)*20)&&res.delta[2]===-(50+(2+2)*20),'順子自摸：莊家付 (2+1)+2，閒家付 2+2 → '+res.delta);
 ok(res.delta.reduce((a,b)=>a+b,0)===0,'金額守恆');
+res=settle([1,1,4],3,0,1,2,false); ok(res.delta[2]===-(50+5*20)&&res.tai===5,'全紅：3 台+2=5 台 → '+res.delta[2]);
+res=settle([1,3,5],3,0,1,2,false); ok(res.delta[2]===-(50+5*20)&&res.tai===5,'奇數骰：3 台+2=5 台 → '+res.delta[2]);
+res=settle([2,4,6],3,0,1,2,false); ok(res.delta[2]===-(50+5*20)&&res.tai===5,'偶數骰：3 台+2=5 台 → '+res.delta[2]);
 finish();
