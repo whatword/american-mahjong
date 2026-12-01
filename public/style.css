@@ -211,7 +211,7 @@ button:disabled {
   padding: 10px 16px;
   border-radius: 10px;
   font-size: 14px;
-  min-width: 150px;
+  min-width: 230px;
 }
 
 #info .big {
@@ -551,43 +551,109 @@ button:disabled {
   font-weight: bold;
 }
 
+/* 3D 骰子容器列 */
 .dice {
   display: flex;
   gap: 10px;
   justify-content: center;
+  align-items: center;
   margin: 8px 0;
 }
 
-.die {
-  font-size: 64px;
-  line-height: 1;
-  color: #fff;
-  text-shadow: 0 3px 6px #0008;
-  display: inline-block;
+/* 透視層：只負責 perspective，不裁切 */
+.die-scene {
+  width: 68px;
+  height: 68px;
+  perspective: 200px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
-.die.idle {
+/* 裁切層：比骰子大，給旋轉對角線留空間；超出這個框才截 */
+.die-clip {
+  width: 68px;
+  height: 68px;
+  overflow: hidden;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 骰子立方體本體 */
+.die-cube {
+  width: 40px;
+  height: 40px;
+  position: relative;
+  transform-style: preserve-3d;
+  transition: transform 1.2s cubic-bezier(0.2, 0.8, 0.3, 1);
+  flex-shrink: 0;
+}
+
+/* 六個面共用樣式 */
+.die-face {
+  position: absolute;
+  width: 40px;
+  height: 40px;
+  background: #f5f0e8;
+  border: 1px solid #c8b89a;
+  border-radius: 7px;
+  box-sizing: border-box;
+  box-shadow: inset 0 0 5px rgba(0,0,0,.12);
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  padding: 5px;
+  place-items: center;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+/* 六面的 3D 位置（邊長一半 = 20px） */
+.die-face-1 { transform: rotateY(0deg)   translateZ(20px); }
+.die-face-2 { transform: rotateY(90deg)  translateZ(20px); }
+.die-face-3 { transform: rotateX(90deg)  translateZ(20px); }
+.die-face-4 { transform: rotateX(-90deg) translateZ(20px); }
+.die-face-5 { transform: rotateY(-90deg) translateZ(20px); }
+.die-face-6 { transform: rotateY(180deg) translateZ(20px); }
+
+/* 點數圓點 */
+.die-dot {
+  width: 6px;
+  height: 6px;
+  background-color: #1e293b;
+  border-radius: 50%;
+  box-shadow: inset 0 1px 2px rgba(0,0,0,.35);
+}
+
+/* 1 點與 4 點紅色（亞洲傳統） */
+.die-face-1 .die-dot,
+.die-face-4 .die-dot {
+  background-color: #dc2626;
+}
+
+/* 1 點的圓點稍大 */
+.die-face-1 .die-dot {
+  width: 9px;
+  height: 9px;
+}
+
+/* 擲骰動畫 */
+.die-cube.roll {
+  animation: die-spin 1.2s cubic-bezier(0.2, 0.8, 0.3, 1) forwards;
+}
+
+/* idle 狀態（尚未擲出）：半透明 */
+.die-scene.idle .die-clip {
   opacity: .35;
 }
 
-.die.roll {
-  animation: dice-roll .9s ease-out;
-}
-
-@keyframes dice-roll {
-  0% {
-    transform: rotate(0) translateY(-30px) scale(.6);
-    opacity: .3;
-  }
-
-  60% {
-    transform: rotate(540deg) translateY(4px) scale(1.1);
-    opacity: 1;
-  }
-
-  100% {
-    transform: rotate(720deg) translateY(0) scale(1);
-  }
+@keyframes die-spin {
+  0%   { transform: rotateX(0deg)    rotateY(0deg);    }
+  40%  { transform: rotateX(600deg)  rotateY(540deg);  }
+  70%  { transform: rotateX(680deg)  rotateY(700deg);  }
+  100% { transform: rotateX(var(--fx)) rotateY(var(--fy)); }
 }
 
 .seatpick {
@@ -1392,10 +1458,6 @@ button,
     font-size: 10px;
   }
 
-  .die {
-    font-size: 44px;
-  }
-
   .seatpick {
     gap: 10px;
   }
@@ -1596,10 +1658,6 @@ button,
 
   #info .big {
     font-size: 14px;
-  }
-
-  .die {
-    font-size: 34px;
   }
 
   .seatpick .tile {

@@ -1350,25 +1350,72 @@ function showSpecJoin(name) {
 }
 
 const DICE_FACE = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
+// 每個點數正面朝向觀察者時，cube 需要的基礎旋轉角度
+const DICE_ROTATIONS = {
+  1: { x: 0,   y: 0   },
+  2: { x: 0,   y: -90 },
+  3: { x: -90, y: 0   },
+  4: { x: 90,  y: 0   },
+  5: { x: 0,   y: 90  },
+  6: { x: 0,   y: 180 },
+};
+// 累計旋轉圈數（每顆骰子各自記），確保每次擲骰都繼續往前轉
+const diceSpinCount = [0, 0, 0];
 let diceAnimKey = '';
+
+// 建立單顆 3D 骰子的 HTML 字串
+// sceneExtra: 加到 .die-scene 的額外 class（如 ' idle'）
+// cubeExtra:  加到 .die-cube 的額外 class（如 ' roll'）
+// cubeStyle:  .die-cube 的 inline style
+function dieCubeHtml(value, sceneExtra, cubeExtra, cubeStyle) {
+  const dots = {
+    1: '<span class="die-dot" style="grid-area:2/2"></span>',
+    2: '<span class="die-dot" style="grid-area:1/3"></span><span class="die-dot" style="grid-area:3/1"></span>',
+    3: '<span class="die-dot" style="grid-area:1/3"></span><span class="die-dot" style="grid-area:2/2"></span><span class="die-dot" style="grid-area:3/1"></span>',
+    4: '<span class="die-dot" style="grid-area:1/1"></span><span class="die-dot" style="grid-area:1/3"></span><span class="die-dot" style="grid-area:3/1"></span><span class="die-dot" style="grid-area:3/3"></span>',
+    5: '<span class="die-dot" style="grid-area:1/1"></span><span class="die-dot" style="grid-area:1/3"></span><span class="die-dot" style="grid-area:2/2"></span><span class="die-dot" style="grid-area:3/1"></span><span class="die-dot" style="grid-area:3/3"></span>',
+    6: '<span class="die-dot" style="grid-area:1/1"></span><span class="die-dot" style="grid-area:1/3"></span><span class="die-dot" style="grid-area:2/1"></span><span class="die-dot" style="grid-area:2/3"></span><span class="die-dot" style="grid-area:3/1"></span><span class="die-dot" style="grid-area:3/3"></span>',
+  };
+  const faces = [1, 2, 3, 4, 5, 6].map((f) =>
+    `<div class="die-face die-face-${f}">${dots[f]}</div>`
+  ).join('');
+  return `<div class="die-scene${sceneExtra}"><div class="die-clip"><div class="die-cube${cubeExtra}" style="${cubeStyle}">${faces}</div></div></div>`;
+}
+
 // 擲骰資訊：所有玩家都看得到骰子與結果
 function diceInfo() {
   const d = S.dice;
   const thrower = S.seats[d.thrower].name;
   const title = d.stage === 'dealer' ? '擲骰決定起莊' : `莊家 ${thrower} 擲骰開門`;
+
   if (!d.values) {
-    const wait = `<div>${thrower} 擲骰子中…</div>`;
-    return `<div>${title}</div>${wait}<div class="dice">${'<span class="die idle">⚀</span>'.repeat(3)}</div>`;
+    // 尚未擲出：顯示 idle 狀態的骰子（1 點朝前，半透明）
+    const idleCube = dieCubeHtml(1, ' idle', '', 'transform:rotateX(0deg) rotateY(0deg)');
+    return `<div>${title}</div><div>${thrower} 擲骰子中…</div><div class="dice">${idleCube.repeat(3)}</div>`;
   }
+
   const key = `${S.handNo}-${d.stage}-${d.rolledAt}`;
-  const anim = key !== diceAnimKey && Date.now() - d.rolledAt < 1500;
-  diceAnimKey = key;
-  const dice = d.values.map((v) => `<span class="die${anim ? ' roll' : ''}">${DICE_FACE[v - 1]}</span>`).join('');
+  const isNew = key !== diceAnimKey && Date.now() - d.rolledAt < 1500;
+  if (isNew) diceAnimKey = key;
+
+  const diceHtml = d.values.map((v, idx) => {
+    const rot = DICE_ROTATIONS[v];
+    if (isNew) {
+      // 新結果：累計多轉幾圈再停到正確面
+      diceSpinCount[idx] += 3 + Math.floor(Math.random() * 2);
+    }
+    const extra = diceSpinCount[idx] * 360;
+    const fx = extra + rot.x;
+    const fy = extra + rot.y;
+    const style = `--fx:${fx}deg;--fy:${fy}deg;transform:rotateX(${fx}deg) rotateY(${fy}deg)`;
+    return dieCubeHtml(v, '', isNew ? ' roll' : '', style);
+  }).join('');
+
   const target = S.seats[d.target].name;
   const res = d.stage === 'dealer'
     ? `由 <b>${target}</b> 起莊（東風）`
     : `從 <b>${target}</b> 的牌牆第 ${d.total + 1} 墩開門`;
-  return `<div>${title}</div><div class="dice">${dice}</div><div class="big">${d.total} 點</div><div>${res}</div>`;
+  return `<div>${title}</div><div class="dice">${diceHtml}</div><div class="big">${d.total} 點</div><div>${res}</div>`;
 }
 
 // 每將開始：海底擺東南西北，點選一張決定座位
