@@ -29,7 +29,7 @@ function tileFile(t) {
 function tileEl(t, extra = '') {
   const d = document.createElement('div');
   d.className = `tile ${t >= 34 ? 'f' : ''} ${extra}`;
-  d.style.backgroundImage = `url(${TILE_DIR}/${tileFile(t)}.svg)` + `, url(${TILE_FRONT})`;
+  d.dataset.t = t; // 牌面圖由下方的 <style id="tileImages"> 依 data-t 指定
   d.title = tileName(t);
   return d;
 }
@@ -39,7 +39,23 @@ new Image().src = TILE_FRONT;
 for (const f of ['back', ...HONOR_FILE, ...FLOWER_FILE, ...[1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap((n) => ['wan-' + n, 'tong-' + n, 'tiao-' + n])]) {
   new Image().src = `${TILE_DIR}/${f}.svg`;
 }
-
+// 牌面圖樣式：先用平面 SVG；three.js 把立體圖渲染好之後 (tile3d.js) 再整組換成立體版。
+// 渲染失敗 (不支援 WebGL 等) 就維持平面 SVG。
+const TILE_FILES = Array.from({ length: 42 }, (_, t) => tileFile(t));
+const tileStyleEl = document.head.appendChild(document.createElement('style'));
+tileStyleEl.id = 'tileImages';
+function setTileImages(urlOf, backUrl) {
+  const back = backUrl ? `.tile.back-t,.seatpick .tile.facedown{background-image:url(${backUrl})}` : '';
+  tileStyleEl.textContent = TILE_FILES.map((f, t) => `.tile[data-t="${t}"]{background-image:${urlOf(f)}}`).join('') + back;
+}
+setTileImages((f) => `url(${TILE_DIR}/${f}.svg),url(${TILE_FRONT})`);
+import('./tile3d.js')
+  .then((m) => m.renderTiles({ dir: TILE_DIR, front: 'front', files: TILE_FILES, back: 'back' }))
+  .then((img) => {
+    setTileImages((f) => `url(${img[f]})`, img.back);
+    document.documentElement.classList.add('tiles3d');
+  })
+  .catch((e) => console.warn('3D 牌面無法使用，改用平面牌面', e));
 function tileName(t) {
   if (t < 27) return NUM[t % 9] + SUIT[Math.floor(t / 9)];
   if (t < 34) return ['東', '南', '西', '北', '紅中', '發財', '白板'][t - 27];
@@ -563,7 +579,6 @@ function meldEl(m) {
   });
   return d;
 }
-
 // 牌桌角色前方蓋著的 3 張牌
 const coverKeys = {};
 function coverEl(i, pickable) {

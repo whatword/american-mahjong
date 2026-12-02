@@ -3202,3 +3202,13 @@ button.danger {
 #actions button.rbtn.rec,
 #actions .chiopt.rec { box-shadow: 0 0 0 3px #ffd24d, 0 0 14px #ffd24d; }
 #actions .rec-tip { color: #ffd24d; }
+
+/* 立體牌面 (tile3d.js 渲染完成後 html 會加上 tiles3d)：厚度已經畫進圖裡，不再用陰影模擬 */
+.tiles3d .tile,
+.tiles3d .tile.back-t,
+.tiles3d .seatpick .tile.facedown {
+  box-shadow: none;
+}
+.tiles3d .tile.claimed {
+  box-shadow: inset 0 0 0 .07em #f4c542;
+}
