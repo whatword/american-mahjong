@@ -1779,7 +1779,7 @@ wss.on('connection', (ws) => {
       case 'removebot': if (seat === room.host()) room.removeSeat(Number(msg.seat)); break;
       case 'start': if (seat === room.host()) room.startGame(); break;
       case 'next': if (room.phase === 'over') room.confirmNext(seat); break;
-      case 'seatpick': case 'roll': case 'swapstart': case 'skipswap': case 'cover': case 'swappick': case 'discard': case 'yan': case 'cancelTing': case 'draw': case 'endhand': case 'hu': case 'angang': case 'jiagang': case 'pass': case 'pong': case 'kong': case 'chi':
+      case 'seatpick': case 'roll': case 'swapstart': case 'skipswap': case 'migi': case 'skipmigi': case 'cover': case 'swappick': case 'discard': case 'yan': case 'cancelTing': case 'draw': case 'endhand': case 'hu': case 'angang': case 'jiagang': case 'pass': case 'pong': case 'kong': case 'chi':
         room.handle(seat, msg);
         break;
     }
