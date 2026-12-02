@@ -8,7 +8,7 @@ const path = require('path');
 
 const filters = process.argv.slice(2);
 const files = fs.readdirSync(__dirname)
-  .filter((f) => f.endsWith('.js') && !['run.js', 'helpers.js'].includes(f))
+  .filter((f) => f.endsWith('.test.js'))
   .filter((f) => !filters.length || filters.some((k) => f.includes(k)))
   .sort();
 
@@ -22,7 +22,7 @@ for (const f of files) {
   const fails = out.split('\n').filter((l) => /^FAIL|Error/.test(l));
   const passed = r.status === 0 && !fails.length;
   results.push({ f, passed });
-  console.log(`${passed ? '✔' : '✘'} ${f.padEnd(22)} ${String(okCount).padStart(3)} 項通過  ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+  console.log(`${passed ? '✔' : '✘'} ${f.padEnd(26)} ${String(okCount).padStart(3)} 項通過  ${((Date.now() - t0) / 1000).toFixed(1)}s`);
   if (!passed) {
     for (const l of fails.slice(0, 10)) console.log('    ' + l);
     if (r.signal) console.log(`    (逾時或中斷：${r.signal})`);
