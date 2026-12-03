@@ -9,7 +9,7 @@ import {
 // 尺寸單位跟 CSS 一致：牌寬 0.825、高 1.1
 const W = 0.825, H = 1.1, D = 0.3, R = 0.1, BEVEL = 0.035;
 const OUT_W = 264, OUT_H = 352; // 輸出圖大小 (比例 0.75，等於牌的寬:高)
-const TILT_X = 0.175, TILT_Y = -0.175; // 從上方偏右各 10° (弧度)，才看得到牌的厚度
+const TILT_X = 0.087, TILT_Y = -0.087; // 從上方偏右各 5° (弧度)，才看得到牌的厚度
 
 function loadImage(url) {
   return new Promise((resolve, reject) => {
