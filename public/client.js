@@ -61,6 +61,7 @@ let flyer = null;
 let lastHandClick = null; // 最近一次點手牌的位置，打出時牌從這裡起飛
 const discardSeen = { hand: null, n: [] }; // 每家牌河已有幾張，增加一張就代表有人打牌
 const flyHold = {}; // k → 這個牌河最後一張還在空中，先藏起來
+const claimSeen = { hand: null, melds: [], last: [], phase: null }; // 上一次畫面的副露數、各家牌河最後一張
 import('./table3d.js')
   .then((m) => {
     m.createTable(document.getElementById('center'));
@@ -92,6 +93,40 @@ function flyDiscard(k, i, t) {
   };
   flyer.fly({ file: tileFile(t), faceDown: k !== 0, from, to: () => (dest.isConnected ? dest.getBoundingClientRect() : dr), onLand: land })
     .catch((e) => { console.warn(e); land(); });
+}
+// 吃碰槓：被叫的牌從牌河飛到叫牌那家的副露 (胡牌不飛)
+// 目的地每一幀都重新找副露區最新那張牌：畫面重畫時元素可能被換掉，不能抓著舊元素。
+function flyClaim(from, t, k, size) {
+  if (!flyer || noMotion.matches || document.hidden || !from || !from.width) return;
+  const box = () => (k === 0 ? $('myMelds') : $('seat' + k).querySelector('.melds'));
+  let landed = false, good = null, hidden = null;
+  const target = () => {
+    const b = box();
+    const melds = b ? b.querySelectorAll('.meld') : [];
+    const last = melds.length ? melds[melds.length - 1] : null;
+    const el = last ? last.querySelector('.claimed') || last.lastElementChild : null;
+    if (el && !landed) {
+      if (hidden && hidden !== el) hidden.style.visibility = '';
+      el.style.visibility = 'hidden';
+      hidden = el;
+    }
+    const r = el ? el.getBoundingClientRect() : null;
+    if (r && r.width) good = r;
+    return good;
+  };
+  // 副露區還沒畫出來時，先以副露區 (或座位) 中央當暫定目的地
+  const first = target() || (() => {
+    const b = box() || (k === 0 ? $('myHand') : $('seat' + k));
+    const r = b.getBoundingClientRect();
+    return { left: r.left + 6, top: r.top + 6, width: size * 0.75, height: size };
+  })();
+  good = good || first;
+  const land = () => {
+    landed = true;
+    const b = box();
+    if (b) for (const e of b.querySelectorAll('.tile')) e.style.visibility = '';
+  };
+  flyer.fly({ file: tileFile(t), from, to: target, ms: 460, onLand: land }).catch((e) => { console.warn(e); land(); });
 }
 function tileName(t) {
   if (t < 27) return NUM[t % 9] + SUIT[Math.floor(t / 9)];
@@ -693,6 +728,7 @@ function renderGame() {
     });
     if (yes) send({ type: 'leave' });
   };
+  const taken = []; // 這次畫面更新中，被別人拿走的牌河牌
   for (let k = 0; k < 4; k++) {
     const i = rel(k);
     const s = S.seats[i];
@@ -762,15 +798,30 @@ function renderGame() {
       const latest = S.last && !S.last.rob && S.phase === 'claim' && S.last.from === i && n === s.discards.length - 1;
       pool.appendChild(tileEl(t, 'sm' + (latest ? ' latest' : '')));
     });
+    const tailEl = $('pool' + k).lastElementChild;
+    const tailRect = tailEl && !tailEl.classList.contains('cover') ? tailEl.getBoundingClientRect() : null;
     patchChildren($('pool' + k), [...pool.childNodes]);
     // 牌河多了一張：讓那張牌從手上 (或對家的位置) 飛過來
     if (discardSeen.hand !== S.handNo) { discardSeen.hand = S.handNo; discardSeen.n = []; }
     const prevN = discardSeen.n[i];
     discardSeen.n[i] = s.discards.length;
+    if (claimSeen.hand !== S.handNo) { claimSeen.hand = S.handNo; claimSeen.melds = []; claimSeen.last = []; }
+    if (prevN !== undefined && s.discards.length === prevN - 1 && tailRect && claimSeen.last[i] != null) taken.push({ i, rect: tailRect, t: claimSeen.last[i] });
+    claimSeen.last[i] = s.discards.length ? s.discards[s.discards.length - 1] : null;
     if (prevN !== undefined && s.discards.length === prevN + 1) flyDiscard(k, i, s.discards[prevN]);
     else if (flyHold[k] && $('pool' + k).lastElementChild) $('pool' + k).lastElementChild.style.visibility = 'hidden';
   }
 
+  // 被叫走的牌飛到叫牌的人那裡
+  for (let j = 0; j < 4; j++) {
+    const mj = S.seats[j] ? S.seats[j].melds.length : 0;
+    const before = claimSeen.melds[j];
+    claimSeen.melds[j] = mj;
+    if (before === undefined || mj <= before || !taken.length) continue;
+    const tk = taken.shift();
+    flyClaim(tk.rect, tk.t, (j - me + 4) % 4, tk.rect.height);
+  }
+  claimSeen.phase = S.phase;
   // 中央資訊
   let info = '';
   if (S.phase === 'lastDraw') {
