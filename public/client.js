@@ -1010,6 +1010,16 @@ function renderTing(myTurn) {
     if (!lit) tingOpen = false;
     // 選了一張打出後會聽牌的牌：直接顯示；已經聽牌時則要點燈泡才展開
     bar.replaceChildren(...((tingOpen || auto) && lit ? [...full.childNodes] : []));
+    // 雲朵泡泡浮在燈泡正上方，尾巴 (小圓點) 指向燈泡
+    if (lamp && bar.childNodes.length) {
+      bar.style.left = '0px';
+      const me = $('me').getBoundingClientRect(), l = lamp.getBoundingClientRect();
+      const cx = l.left + l.width / 2, bw = bar.offsetWidth;
+      const left = Math.max(8, Math.min(window.innerWidth - bw - 8, cx - 48));
+      bar.style.left = left - me.left + 'px';
+      bar.style.bottom = me.bottom - l.top + 26 + 'px';
+      bar.style.setProperty('--tail-x', Math.max(14, Math.min(bw - 14, cx - left)) + 'px');
+    }
   };
   let auto = false;
   if (!t) return finish();
@@ -1684,14 +1694,13 @@ function placeSay(el, anchor, k) {
   const others = [...document.querySelectorAll('#sayLayer .say')].filter((e) => e !== el && !e.classList.contains('out')).map((e) => e.getBoundingClientRect());
   const area = (x, y, r) => Math.max(0, Math.min(x + w, r.right) - Math.max(x, r.left)) * Math.max(0, Math.min(y + h, r.bottom) - Math.max(y, r.top));
   const sum = (x, y, list) => list.reduce((t, r) => t + area(x, y, r), 0);
-  const mobile = window.matchMedia('(max-width: 1000px)').matches;
   const pool = rects('#center .pool .tile, #center .cover');
   const hand = rects('#myHand .tile');
   const a = anchor.getBoundingClientRect();
   const ax = a.left + a.width / 2, ay = a.top + a.height / 2;
 
   let x0, x1, y0, y1;
-  if (mobile) {
+  {
     if (k === 3) {
       // 上家 (左)：在左側玩家區域，沿垂直方向挑選不遮海底的位置
       x0 = Math.max(2, Math.min(vw - w - 4, a.left + 2));
@@ -1718,14 +1727,7 @@ function placeSay(el, anchor, k) {
       y0 = Math.max(4, a.top + 2);
       y1 = Math.max(y0, Math.min(vh - h - 4, a.bottom - h - 4));
     }
-  } else {
-    const box = ($('center') || anchor).getBoundingClientRect();
-    x0 = box.left + 4;
-    x1 = Math.max(x0, box.right - w - 4);
-    y0 = box.top + 4;
-    y1 = Math.max(y0, box.bottom - h - 4);
   }
-
   let best = null;
   const N = 16;
   for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j++) {

@@ -3248,3 +3248,37 @@ canvas.fly3d {
     padding: 13px;
   }
 }
+/* ---------- 聽牌提示：做夢的雲朵泡泡，在燈泡正上方 ---------- */
+#tingBar {
+  left: 0;
+  transform: none;
+  justify-content: flex-start;
+}
+#tingBar .ting {
+  margin-bottom: 0;
+  padding: 10px 26px;
+  border: 2px solid #d9c2f0;
+  border-radius: 38px;
+  background: #1e1230f7;
+}
+#tingBar:not(:empty)::before,
+#tingBar:not(:empty)::after {
+  content: '';
+  position: absolute;
+  background: #1e1230f7;
+  border: 2px solid #d9c2f0;
+  border-radius: 50%;
+  transform: translateX(-50%);
+}
+#tingBar:not(:empty)::before {
+  left: var(--tail-x, 40px);
+  bottom: -14px;
+  width: 14px;
+  height: 14px;
+}
+#tingBar:not(:empty)::after {
+  left: var(--tail-x, 40px);
+  bottom: -25px;
+  width: 8px;
+  height: 8px;
+}
