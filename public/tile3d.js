@@ -7,11 +7,11 @@ import {
 } from './vendor/three.min.js';
 
 // 尺寸單位跟 CSS 一致：牌寬 0.825、高 1.1
-const W = 0.825, H = 1.1, D = 0.3, R = 0.1, BEVEL = 0.035;
+export const W = 0.825, H = 1.1, D = 0.3, R = 0.1, BEVEL = 0.035;
 const OUT_W = 264, OUT_H = 352; // 輸出圖大小 (比例 0.75，等於牌的寬:高)
-const TILT_X = 0.087, TILT_Y = -0.087; // 從上方偏右各 5° (弧度)，才看得到牌的厚度
+export const TILT_X = 0.087, TILT_Y = -0.087; // 從上方偏右各 5° (弧度)，才看得到牌的厚度
 
-function loadImage(url) {
+export function loadImage(url) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
@@ -20,7 +20,7 @@ function loadImage(url) {
   });
 }
 
-function bodyGeometry() {
+export function bodyGeometry() {
   const w = W - 2 * BEVEL, h = H - 2 * BEVEL, r = R - BEVEL, x = -w / 2, y = -h / 2;
   const s = new Shape();
   s.moveTo(x + r, y);

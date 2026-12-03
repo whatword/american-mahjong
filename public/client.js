@@ -56,6 +56,43 @@ import('./tile3d.js')
     document.documentElement.classList.add('tiles3d');
   })
   .catch((e) => console.warn('3D 牌面無法使用，改用平面牌面', e));
+// three.js 牌桌 (#center 的木框與絨布) 與飛牌動畫 (table3d.js)；載入失敗就沿用原本的平面牌桌。
+let flyer = null;
+let lastHandClick = null; // 最近一次點手牌的位置，打出時牌從這裡起飛
+const discardSeen = { hand: null, n: [] }; // 每家牌河已有幾張，增加一張就代表有人打牌
+const flyHold = {}; // k → 這個牌河最後一張還在空中，先藏起來
+import('./table3d.js')
+  .then((m) => {
+    m.createTable(document.getElementById('center'));
+    flyer = m.createFlyer({ dir: TILE_DIR, front: 'front', back: 'back' });
+  })
+  .catch((e) => console.warn('3D 牌桌無法使用，改用平面牌桌', e));
+const noMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+function flyDiscard(k, i, t) {
+  if (!flyer || noMotion.matches || document.hidden) return;
+  const poolEl = $('pool' + k);
+  const dest = poolEl.lastElementChild;
+  if (!dest) return;
+  const dr = dest.getBoundingClientRect();
+  if (!dr.width) return;
+  let from;
+  const mine = k === 0 && lastHandClick && performance.now() - lastHandClick.at < 8000;
+  if (mine) from = lastHandClick.rect;
+  else {
+    const src = (k === 0 ? $('myHand') : $('seat' + k)).getBoundingClientRect();
+    const h = k === 0 ? dr.height * 1.15 : dr.height;
+    from = { left: src.left + src.width / 2 - h * 0.375, top: src.top + src.height / 2 - h / 2, width: h * 0.75, height: h };
+  }
+  lastHandClick = null;
+  flyHold[k] = true;
+  dest.style.visibility = 'hidden';
+  const land = () => {
+    flyHold[k] = false;
+    for (const e of poolEl.children) e.style.visibility = '';
+  };
+  flyer.fly({ file: tileFile(t), faceDown: k !== 0, from, to: () => (dest.isConnected ? dest.getBoundingClientRect() : dr), onLand: land })
+    .catch((e) => { console.warn(e); land(); });
+}
 function tileName(t) {
   if (t < 27) return NUM[t % 9] + SUIT[Math.floor(t / 9)];
   if (t < 34) return ['東', '南', '西', '北', '紅中', '發財', '白板'][t - 27];
@@ -726,6 +763,12 @@ function renderGame() {
       pool.appendChild(tileEl(t, 'sm' + (latest ? ' latest' : '')));
     });
     patchChildren($('pool' + k), [...pool.childNodes]);
+    // 牌河多了一張：讓那張牌從手上 (或對家的位置) 飛過來
+    if (discardSeen.hand !== S.handNo) { discardSeen.hand = S.handNo; discardSeen.n = []; }
+    const prevN = discardSeen.n[i];
+    discardSeen.n[i] = s.discards.length;
+    if (prevN !== undefined && s.discards.length === prevN + 1) flyDiscard(k, i, s.discards[prevN]);
+    else if (flyHold[k] && $('pool' + k).lastElementChild) $('pool' + k).lastElementChild.style.visibility = 'hidden';
   }
 
   // 中央資訊
@@ -857,7 +900,10 @@ function renderGame() {
       const tag = (text) => e.appendChild(Object.assign(document.createElement('span'), { className: 'seltag', textContent: text }));
       if (myTurn && selected === idx) { e.classList.add('sel'); tag('再點一次打出'); }
       if (swapMode && swapSel.includes(idx)) { e.classList.add('sel'); tag('蓋牌'); }
-      e.onclick = () => {
+      // e 是暫存容器裡的元素 (morph 只複製 onclick 給畫面上的牌)，位置要用事件的 currentTarget
+      e.onclick = (ev) => {
+        const r = ev && ev.currentTarget ? ev.currentTarget.getBoundingClientRect() : null;
+        lastHandClick = r && r.width ? { rect: r, at: performance.now() } : null;
         if (swapMode) {
           const p = swapSel.indexOf(idx);
           if (p >= 0) swapSel.splice(p, 1);
