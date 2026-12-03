@@ -114,7 +114,8 @@ const easeOut = (t) => 1 - (1 - t) ** 3;
 const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 
 // 飛牌。fly({ file, faceDown, from, to, ms, onLand })
-//   file: 牌面圖檔名；faceDown: 起飛時牌背朝上 (別家的牌)，飛行中翻成正面
+//   file: 牌面圖檔名；mode: 'front' 牌面朝上 (預設)、'flipUp' 牌背朝上起飛、飛行中翻成正面、
+//   'flipDown' 牌面朝上起飛、翻成牌背 (蓋牌)、'back' 全程牌背 (不知道是什麼牌)。faceDown: true 等於 'flipUp'
 //   from: DOMRect 或 {left,top,width,height}；to: 同上，或回傳它的函式 (牌河版面變動時跟著走)
 export function createFlyer({ dir, front, back }) {
   const canvas = document.createElement('canvas');
@@ -197,7 +198,7 @@ export function createFlyer({ dir, front, back }) {
       f.group.position.set(px - vw / 2, vh / 2 - py, lift);
       f.group.scale.setScalar(s);
       const spin = f.dir * (1 - e);
-      const flip = f.faceDown ? Math.PI * (1 - easeInOut(Math.min(1, t / 0.7))) : 0;
+      const flip = f.flip0 + (f.flip1 - f.flip0) * easeInOut(Math.min(1, t / 0.7));
       f.group.rotation.set(TILT_X - 0.7 * (1 - e), TILT_Y + flip + 0.5 * spin, 0.6 * spin);
       f.shadow.position.set(px - vw / 2 + lift * 0.25, vh / 2 - py - lift * 0.35 - hpx * 0.04, -2);
       f.shadow.scale.set(hpx * 0.9 * (1 + lift / dist), hpx * 0.8 * (1 + lift / dist), 1);
@@ -214,9 +215,11 @@ export function createFlyer({ dir, front, back }) {
     if (flights.length) raf = requestAnimationFrame(frame);
     else canvas.style.display = 'none';
   }
-  async function fly({ file, faceDown = false, from, to, ms = 520, onLand }) {
-    const front3 = await texture(file, false);
-    const back3 = faceDown ? await texture(back, true) : null;
+  async function fly({ file, faceDown = false, mode, from, to, ms = 520, onLand }) {
+    mode = mode || (faceDown ? 'flipUp' : 'front');
+    const [flip0, flip1] = { front: [0, 0], flipUp: [Math.PI, 0], flipDown: [0, Math.PI], back: [Math.PI, Math.PI] }[mode];
+    const front3 = mode === 'back' ? await texture(back, true) : await texture(file, false);
+    const back3 = mode === 'front' ? null : await texture(back, true);
     resize();
     const group = new Group();
     group.add(new Mesh(bodyGeo, bodyMat));
@@ -233,7 +236,7 @@ export function createFlyer({ dir, front, back }) {
     const shadow = new Mesh(shadowGeo, new MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0, depthWrite: false }));
     scene.add(shadow, group);
     const dir = (from.left + from.width / 2) < vw / 2 ? -1 : 1;
-    flights.push({ group, shadow, faceMat, from, to, lastTo: rectOf(to), ms, dir, faceDown, onLand, t0: performance.now() });
+    flights.push({ group, shadow, faceMat, from, to, lastTo: rectOf(to), ms, dir, flip0, flip1, onLand, t0: performance.now() });
     canvas.style.display = '';
     if (!raf) raf = requestAnimationFrame(frame);
   }

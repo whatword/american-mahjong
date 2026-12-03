@@ -128,6 +128,33 @@ function flyClaim(from, t, k, size) {
   };
   flyer.fly({ file: tileFile(t), from, to: target, ms: 460, onLand: land }).catch((e) => { console.warn(e); land(); });
 }
+// 換牌：選好的牌飛到蓋牌區 (牌面翻成牌背)；取牌時蓋牌飛進取牌的人手裡
+const swapSeen = { hand: null, cover: [], turn: null, phase: null, snap: [] };
+// find() 每幀重新找目的地元素 (畫面重畫時元素會被換掉)，找不到時用 fallback()；飛行中把目的地元素藏起來
+function flyToEl({ file, mode, from, find, fallback, delay = 0, ms = 480 }) {
+  if (!flyer || noMotion.matches || document.hidden || !from || !from.width) return;
+  let landed = false, good = null, hidden = null;
+  const target = () => {
+    const el = find();
+    if (el && !landed) {
+      if (hidden && hidden !== el) hidden.style.visibility = '';
+      el.style.visibility = 'hidden';
+      hidden = el;
+    }
+    const r = el ? el.getBoundingClientRect() : null;
+    if (r && r.width) good = r;
+    return good || fallback();
+  };
+  const land = () => { landed = true; if (hidden) hidden.style.visibility = ''; };
+  const go = () => flyer.fly({ file, mode, from, to: target, ms, onLand: land }).catch((e) => { console.warn(e); land(); });
+  // 起飛前目的地先藏起來，不然牌會先出現在終點
+  target();
+  if (delay) setTimeout(go, delay); else go();
+}
+function centerRect(el, h, dx = 0) {
+  const b = el.getBoundingClientRect();
+  return { left: b.left + b.width / 2 - h * 0.375 + dx, top: b.top + b.height / 2 - h / 2, width: h * 0.75, height: h };
+}
 function tileName(t) {
   if (t < 27) return NUM[t % 9] + SUIT[Math.floor(t / 9)];
   if (t < 34) return ['東', '南', '西', '北', '紅中', '發財', '白板'][t - 27];
@@ -729,6 +756,7 @@ function renderGame() {
     if (yes) send({ type: 'leave' });
   };
   const taken = []; // 這次畫面更新中，被別人拿走的牌河牌
+  const swapEv = { appear: [], gone: [] }; // 這次畫面更新中，新蓋出的牌／被取走的蓋牌
   for (let k = 0; k < 4; k++) {
     const i = rel(k);
     const s = S.seats[i];
@@ -798,6 +826,8 @@ function renderGame() {
       const latest = S.last && !S.last.rob && S.phase === 'claim' && S.last.from === i && n === s.discards.length - 1;
       pool.appendChild(tileEl(t, 'sm' + (latest ? ' latest' : '')));
     });
+    const coverOld = $('pool' + k).querySelector('.cover');
+    const coverRects = coverOld ? [...coverOld.children].map((e) => e.getBoundingClientRect()) : [];
     const tailEl = $('pool' + k).lastElementChild;
     const tailRect = tailEl && !tailEl.classList.contains('cover') ? tailEl.getBoundingClientRect() : null;
     patchChildren($('pool' + k), [...pool.childNodes]);
@@ -805,6 +835,11 @@ function renderGame() {
     if (discardSeen.hand !== S.handNo) { discardSeen.hand = S.handNo; discardSeen.n = []; }
     const prevN = discardSeen.n[i];
     discardSeen.n[i] = s.discards.length;
+    if (swapSeen.hand !== S.handNo) { swapSeen.hand = S.handNo; swapSeen.cover = []; swapSeen.turn = null; swapSeen.phase = null; }
+    const pc = swapSeen.cover[i];
+    swapSeen.cover[i] = s.cover ? s.cover.slice() : s.cover;
+    if (pc === null && s.cover) swapEv.appear.push({ i, k });
+    else if (Array.isArray(pc)) pc.forEach((had, n) => { if (had && !(s.cover && s.cover[n]) && coverRects[n] && coverRects[n].width) swapEv.gone.push({ i, k, rect: coverRects[n] }); });
     if (claimSeen.hand !== S.handNo) { claimSeen.hand = S.handNo; claimSeen.melds = []; claimSeen.last = []; }
     if (prevN !== undefined && s.discards.length === prevN - 1 && tailRect && claimSeen.last[i] != null) taken.push({ i, rect: tailRect, t: claimSeen.last[i] });
     claimSeen.last[i] = s.discards.length ? s.discards[s.discards.length - 1] : null;
@@ -822,6 +857,41 @@ function renderGame() {
     flyClaim(tk.rect, tk.t, (j - me + 4) % 4, tk.rect.height);
   }
   claimSeen.phase = S.phase;
+  // 換牌：蓋牌飛到蓋牌區
+  for (const ev of swapEv.appear) {
+    const cv = () => $('pool' + ev.k).querySelector('.cover');
+    const h = 66;
+    if (ev.i === me && !isSpectator) {
+      // 自己蓋的牌：從原本在手牌的位置飛出，邊飛邊翻成牌背
+      const pool = swapSeen.snap.slice();
+      (S.myCover || []).forEach((t, n) => {
+        const at = pool.findIndex((x) => x.t === t);
+        const src = at >= 0 ? pool.splice(at, 1)[0].rect : centerRect($('myHand'), h);
+        flyToEl({ file: tileFile(t), mode: 'flipDown', from: src, delay: n * 90, find: () => (cv() ? cv().children[n] : null), fallback: () => centerRect($('pool' + ev.k), h) });
+      });
+    } else {
+      for (let n = 0; n < 3; n++) {
+        flyToEl({ file: null, mode: 'back', from: centerRect(ev.k === 0 ? $('myHand') : $('seat' + ev.k), h), delay: n * 90, find: () => (cv() ? cv().children[n] : null), fallback: () => centerRect($('pool' + ev.k), h) });
+      }
+    }
+  }
+  // 換牌：被取走的蓋牌飛進取牌的人手裡 (自己取的牌邊飛邊翻開)
+  if (swapEv.gone.length && swapSeen.phase === 'swapPick' && swapSeen.turn != null) {
+    const picker = swapSeen.turn;
+    const toMe = picker === me;
+    const kp = (picker - me + 4) % 4;
+    const mine = toMe && !isSpectator ? (S.swapIn || []) : [];
+    swapEv.gone.forEach((g, n) => {
+      const h = g.rect.height;
+      if (mine[n] != null) {
+        flyToEl({ file: tileFile(mine[n]), mode: 'flipUp', from: g.rect, delay: n * 90, find: () => $('myHand').querySelectorAll('.tile.swapin')[n] || null, fallback: () => centerRect($('myHand'), h) });
+      } else {
+        flyToEl({ file: null, mode: 'back', from: g.rect, delay: n * 90, find: () => null, fallback: () => centerRect(kp === 0 ? $('myHand') : $('seat' + kp), h) });
+      }
+    });
+  }
+  swapSeen.turn = S.turn;
+  swapSeen.phase = S.phase;
   // 中央資訊
   let info = '';
   if (S.phase === 'lastDraw') {
@@ -1030,6 +1100,7 @@ function renderGame() {
   (S.hand || []).forEach((t, k) => addTile(t, tingable(t) + locked + migiDim(t) + swapped(t) + (forbid.has(t) ? ' forbid' : ''), k));
   if (S.drawn != null) addTile(S.drawn, 'drawn' + tingable(S.drawn) + migiDim(S.drawn) + swapped(S.drawn), 'drawn');
   patchChildren(handEl, [...hand.childNodes]);
+  if (S.phase.startsWith('swap')) swapSeen.snap = [...handEl.querySelectorAll('.tile')].map((e) => ({ t: +e.dataset.t, rect: e.getBoundingClientRect() }));
   // 有選牌時，其他牌稍微變暗，讓選到的牌更突出
   handEl.classList.toggle('has-sel', !isSpectator && !!handEl.querySelector('.tile.sel'));
   if (!myTurn) { selected = null; migiChoice = null; tingChoice = false; yanChoice = false; }
