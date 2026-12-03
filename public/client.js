@@ -1556,6 +1556,7 @@ function renderResult() {
 function startTimer() {
   clearInterval(tick);
   const upd = () => {
+    if (!S) { clearInterval(tick); return; }
     const left = Math.max(0, Math.ceil((S.deadline - Date.now()) / 1000));
     const t = $('timer');
     if (t && (S.phase === 'discard' || S.phase === 'lastDraw' || S.phase === 'claim' || S.phase === 'migiAsk' || S.phase === 'seatPick' || S.phase === 'dice' || S.phase.startsWith('swap'))) t.textContent = `⏱ ${left}s` + (S.wall > 0 && S.phase !== 'seatPick' && S.phase !== 'dice' && !S.phase.startsWith('swap') ? ` ｜ 剩餘 ${S.wall} 張` : '');
