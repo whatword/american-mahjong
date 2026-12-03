@@ -129,6 +129,7 @@ function flyClaim(from, t, k, size) {
   flyer.fly({ file: tileFile(t), from, to: target, ms: 460, onLand: land }).catch((e) => { console.warn(e); land(); });
 }
 // 換牌：選好的牌飛到蓋牌區 (牌面翻成牌背)；取牌時蓋牌飛進取牌的人手裡
+const drawSeen = { hand: null, drawn: undefined, turn: null, phase: null, armed: false, flowers: [], kongs: [] }; // 上一次畫面的摸牌、各家手牌張數
 const swapSeen = { hand: null, cover: [], turn: null, phase: null, snap: [] };
 // find() 每幀重新找目的地元素 (畫面重畫時元素會被換掉)，找不到時用 fallback()；飛行中把目的地元素藏起來
 function flyToEl({ file, mode, from, find, fallback, delay = 0, ms = 480 }) {
@@ -848,10 +849,12 @@ function renderGame() {
   }
 
   // 被叫走的牌飛到叫牌的人那裡
+  const grew = {}; // 這次畫面更新中副露增加的座位 (剛吃碰槓，不是摸牌)
   for (let j = 0; j < 4; j++) {
     const mj = S.seats[j] ? S.seats[j].melds.length : 0;
     const before = claimSeen.melds[j];
     claimSeen.melds[j] = mj;
+    if (before !== undefined && mj > before) grew[j] = true;
     if (before === undefined || mj <= before || !taken.length) continue;
     const tk = taken.shift();
     flyClaim(tk.rect, tk.t, (j - me + 4) % 4, tk.rect.height);
@@ -1100,7 +1103,66 @@ function renderGame() {
   (S.hand || []).forEach((t, k) => addTile(t, tingable(t) + locked + migiDim(t) + swapped(t) + (forbid.has(t) ? ' forbid' : ''), k));
   if (S.drawn != null) addTile(S.drawn, 'drawn' + tingable(S.drawn) + migiDim(S.drawn) + swapped(S.drawn), 'drawn');
   patchChildren(handEl, [...hand.childNodes]);
-  if (S.phase.startsWith('swap')) swapSeen.snap = [...handEl.querySelectorAll('.tile')].map((e) => ({ t: +e.dataset.t, rect: e.getBoundingClientRect() }));
+  swapSeen.snap = [...handEl.querySelectorAll('.tile')].map((e) => ({ t: +e.dataset.t, rect: e.getBoundingClientRect() }));
+  // ---- 發牌、摸牌、補花、槓後補牌：畫面都畫好之後才找目的地 ----
+  const FLY_SLOW = 720; // 這幾種飛牌慢一點，才看得清楚
+  const center = () => $('center');
+  const handTiles = () => [...handEl.querySelectorAll('.tile')];
+  const handNow = handTiles().length;
+  const kongCount = (j) => S.seats[j].melds.filter((m) => m.tiles.length === 4).length;
+  let dealing = false;
+  if (drawSeen.hand !== S.handNo) {
+    // 新的一局：手牌還是空的就等發牌，已經有牌 (重新連線) 就不播
+    Object.assign(drawSeen, { hand: S.handNo, drawn: undefined, turn: null, phase: null, armed: handNow === 0, flowers: [], kongs: [] });
+  } else if (drawSeen.armed && handNow > 0) {
+    drawSeen.armed = false;
+    dealing = true;
+  }
+  const kg = (j) => drawSeen.kongs[j] !== undefined && kongCount(j) > drawSeen.kongs[j];
+  if (dealing && !noMotion.matches && !document.hidden) {
+    // 發牌：每家一張一張從牌桌中心飛過來；自己的牌飛到手牌的位置並翻開
+    handTiles().forEach((el, n) => {
+      flyToEl({ file: tileFile(+el.dataset.t), mode: 'flipUp', from: centerRect(center(), 70), ms: FLY_SLOW, delay: n * 60, find: () => handTiles()[n] || null, fallback: () => centerRect(handEl, 70) });
+    });
+    for (let k = 1; k < 4; k++) {
+      const c = Math.min(S.seats[rel(k)].handCount || 0, 16);
+      for (let n = 0; n < c; n++) {
+        flyToEl({ file: null, mode: 'back', from: centerRect(center(), 50), ms: FLY_SLOW, delay: n * 60 + k * 15, find: () => null, fallback: () => centerRect($('seat' + k), 50) });
+      }
+    }
+  }
+  if (!dealing && drawSeen.hand === S.handNo && !drawSeen.armed) {
+    // 補花：花牌從手上 (別家從座位) 飛到花區；別家補的牌再從牌桌中心飛過去
+    for (let j = 0; j < 4; j++) {
+      const fls = S.seats[j].flowers, before = drawSeen.flowers[j], k = (j - me + 4) % 4;
+      if (before === undefined || fls.length <= before) continue;
+      for (let f = before; f < fls.length; f++) {
+        const t = fls[f], n = f - before;
+        const src = k === 0 ? (swapSeen.snap.find((x) => x.t === t) || {}).rect || centerRect(handEl, 70) : centerRect($('seat' + k), 50);
+        const box = () => (k === 0 ? $('myMelds').lastElementChild : $('seat' + k).querySelector('.flw'));
+        flyToEl({ file: tileFile(t), mode: 'front', from: src, ms: FLY_SLOW, delay: n * 250, find: () => (box() ? box().lastElementChild : null), fallback: () => centerRect(k === 0 ? $('myMelds') : $('seat' + k), 40) });
+        if (k !== 0) flyToEl({ file: null, mode: 'back', from: centerRect(center(), 50), ms: FLY_SLOW, delay: 700 + n * 250, find: () => null, fallback: () => centerRect($('seat' + k), 50) });
+      }
+    }
+    // 自己摸牌 (含補花、槓後補牌)：從牌桌中心翻開飛到摸牌位
+    if (S.drawn != null && S.phase !== 'over' && ((drawSeen.drawn !== undefined && drawSeen.drawn == null) || kg(me))) {
+      flyToEl({ file: tileFile(S.drawn), mode: 'flipUp', from: centerRect(center(), 70), ms: FLY_SLOW, delay: kg(me) ? 600 : 0,
+        find: () => handEl.querySelector('.tile.drawn'),
+        fallback: () => { const b = handEl.getBoundingClientRect(); return { left: b.right - 60, top: b.top, width: 52, height: 70 }; } });
+    }
+    // 別家摸牌：伺服器不告訴我們摸了什麼，輪到他出牌、而且不是剛吃碰的，就是摸了一張；槓後補牌也算
+    const kt = S.turn !== me && S.seats[S.turn] && kg(S.turn);
+    if (S.phase === 'discard' && S.turn !== me && !grew[S.turn] && drawSeen.phase != null &&
+        (drawSeen.phase === 'claim' || (drawSeen.phase === 'discard' && drawSeen.turn !== S.turn)) || (S.phase !== 'over' && kt)) {
+      const k = (S.turn - me + 4) % 4;
+      flyToEl({ file: null, mode: 'back', from: centerRect(center(), 50), ms: FLY_SLOW, delay: kt ? 600 : 0, find: () => null, fallback: () => centerRect($('seat' + k), 50) });
+    }
+  }
+  drawSeen.drawn = S.drawn;
+  drawSeen.turn = S.turn;
+  drawSeen.phase = S.phase;
+  for (let j = 0; j < 4; j++) if (S.seats[j]) { drawSeen.flowers[j] = S.seats[j].flowers.length; drawSeen.kongs[j] = kongCount(j); }
+
   // 有選牌時，其他牌稍微變暗，讓選到的牌更突出
   handEl.classList.toggle('has-sel', !isSpectator && !!handEl.querySelector('.tile.sel'));
   if (!myTurn) { selected = null; migiChoice = null; tingChoice = false; yanChoice = false; }
