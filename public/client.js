@@ -1145,14 +1145,16 @@ function renderGame() {
       }
     }
     // 自己摸牌 (含補花、槓後補牌)：從牌桌中心翻開飛到摸牌位
-    if (S.drawn != null && S.phase !== 'over' && ((drawSeen.drawn !== undefined && drawSeen.drawn == null) || kg(me))) {
+    // 換牌結束後莊家直接帶著 17 張牌開始出牌，不是摸牌，不播
+    const afterSwap = (drawSeen.phase || '').startsWith('swap');
+    if (!afterSwap && S.drawn != null && S.phase !== 'over' && ((drawSeen.drawn !== undefined && drawSeen.drawn == null) || kg(me))) {
       flyToEl({ file: tileFile(S.drawn), mode: 'flipUp', from: centerRect(center(), 70), ms: FLY_SLOW, delay: kg(me) ? 600 : 0,
         find: () => handEl.querySelector('.tile.drawn'),
         fallback: () => { const b = handEl.getBoundingClientRect(); return { left: b.right - 60, top: b.top, width: 52, height: 70 }; } });
     }
     // 別家摸牌：伺服器不告訴我們摸了什麼，輪到他出牌、而且不是剛吃碰的，就是摸了一張；槓後補牌也算
     const kt = S.turn !== me && S.seats[S.turn] && kg(S.turn);
-    if (S.phase === 'discard' && S.turn !== me && !grew[S.turn] && drawSeen.phase != null &&
+    if (!afterSwap && S.phase === 'discard' && S.turn !== me && !grew[S.turn] && drawSeen.phase != null &&
         (drawSeen.phase === 'claim' || (drawSeen.phase === 'discard' && drawSeen.turn !== S.turn)) || (S.phase !== 'over' && kt)) {
       const k = (S.turn - me + 4) % 4;
       flyToEl({ file: null, mode: 'back', from: centerRect(center(), 50), ms: FLY_SLOW, delay: kt ? 600 : 0, find: () => null, fallback: () => centerRect($('seat' + k), 50) });
