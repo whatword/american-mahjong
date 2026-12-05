@@ -1817,6 +1817,7 @@ function showDealerSay(text) {
     el.appendChild(Object.assign(document.createElement('span'), { className: 'say-name', textContent: '發牌機' }));
     el.appendChild(Object.assign(document.createElement('div'), { className: 'say-line', textContent: text }));
     $('sayLayer').appendChild(el);
+    if (voiceOn) { speechSynthesis.cancel(); speak(text, 3); } // 發牌機的話也念出來 (只在新氣泡出現時念一次)
   }
   const c = $('center').getBoundingClientRect();
   if (!c.width) return;
