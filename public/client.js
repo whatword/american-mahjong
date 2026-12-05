@@ -276,6 +276,11 @@ function connect(name, email) {
     } else if (m.type === 'hall') {
       const fromGame = !!S;
       S = null; hall = m; renderHall();
+      // 回到大廳：發牌機氣泡和其他對話框都收掉，不留在大廳畫面上
+      dealerShout.text = null; dealerShout.until = 0; dealerShout.nag = false;
+      hideDealerSay();
+      $('sayLayer').querySelectorAll('.say').forEach((e) => e.remove());
+      for (const k of Object.keys(sayEls)) delete sayEls[k];
       if (fromGame && hallTab === 'me') send({ type: 'habitRadar' });
     }
     else if (m.type === 'state') { S = m; render(); }
