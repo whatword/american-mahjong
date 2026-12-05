@@ -839,8 +839,6 @@ function renderGame() {
       hc.className = 'hcount';
       hc.textContent = `🀫 ${s.handCount} 張`;
       el.appendChild(hc);
-      const sw = seatWindEl(i);
-      if (sw) el.appendChild(sw);
       const backs = document.createElement('div');
       backs.className = 'backs' + (S.phase === 'over' && s.hand ? ' revealed' : '');
       if (S.phase === 'over' && s.hand) s.hand.forEach((t) => backs.appendChild(tileEl(t, 'sm')));
@@ -858,6 +856,8 @@ function renderGame() {
       s.flowers.forEach((t) => fl.appendChild(tileEl(t, 'sm')));
       const mf = document.createElement('div');
       mf.className = 'mf';
+      const sw = seatWindEl(i); // 風牌放進預留高度的吃碰槓區，抓位時座位框才不會變大再縮小
+      if (sw) mf.appendChild(sw);
       mf.appendChild(ml);
       mf.appendChild(fl);
       el.appendChild(mf);

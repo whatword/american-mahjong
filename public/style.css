@@ -3285,6 +3285,9 @@ canvas.fly3d {
   .seat.top .mf {
     min-height: 30px;
   }
+  .seat.top .seatwind .tile {
+    font-size: 26px;
+  }
 }
 
 /* 手機：鬧鐘、發牌機氣泡縮小 (發牌機、骰子、飛出的牌在 JS 裡縮) */
