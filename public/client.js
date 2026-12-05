@@ -121,8 +121,9 @@ function flyClaim(from, t, k, size) {
     const last = melds.length ? melds[melds.length - 1] : null;
     const el = last ? last.querySelector('.claimed') || last.lastElementChild : null;
     if (el && !landed) {
-      if (hidden && hidden !== el) hidden.style.visibility = '';
+      if (hidden && hidden !== el) { hidden.style.visibility = ''; hidden._flyHidden = false; }
       el.style.visibility = 'hidden';
+      el._flyHidden = true;
       hidden = el;
     }
     const r = el ? el.getBoundingClientRect() : null;
@@ -148,21 +149,28 @@ const drawSeen = { hand: null, drawn: undefined, turn: null, phase: null, armed:
 const seatPickSeen = { key: null, owners: null }; // 抓位：上一次畫面各張風牌的擁有者，有人新拿到就彈牌
 const swapSeen = { hand: null, cover: [], turn: null, phase: null, snap: [] };
 // find() 每幀重新找目的地元素 (畫面重畫時元素會被換掉)，找不到時用 fallback()；飛行中把目的地元素藏起來
-function flyToEl({ file, mode, from, find, fallback, delay = 0, ms = 480 }) {
+function flyToEl({ file, mode, from, find, fallback, delay = 0, ms = 480, collapse = false }) {
   if (!flyer || noMotion.matches || document.hidden || !from || !from.width) return;
   let landed = false, good = null, hidden = null;
+  // collapse：目的地的牌先從手牌排列中拿掉 (其他牌合起來)，落地時才補進去；否則只是藏起來 (留空位)
+  const hide = (el) => {
+    el._flyHidden = collapse ? 'collapse' : 'hide';
+    if (collapse) el.style.display = 'none'; else el.style.visibility = 'hidden';
+  };
+  const show = (el) => { el.style.visibility = ''; el.style.display = ''; el._flyHidden = false; };
   const target = () => {
     const el = find();
     if (el && !landed) {
-      if (hidden && hidden !== el) hidden.style.visibility = '';
-      el.style.visibility = 'hidden';
+      if (hidden && hidden !== el) show(hidden);
+      if (collapse && !el._flyHidden) { const r0 = el.getBoundingClientRect(); if (r0.width) good = r0; } // 先量好落地位置
+      hide(el);
       hidden = el;
     }
     const r = el ? el.getBoundingClientRect() : null;
     if (r && r.width) good = r;
     return good || fallback();
   };
-  const land = () => { landed = true; if (hidden) hidden.style.visibility = ''; };
+  const land = () => { landed = true; if (hidden) show(hidden); };
   const go = () => flyer.fly({ file, mode, from, to: target, ms, onLand: land }).catch((e) => { console.warn(e); land(); });
   // 起飛前目的地先藏起來，不然牌會先出現在終點
   target();
@@ -196,6 +204,7 @@ function morph(o, n) {
   if (o.nodeType === 3) { if (o.nodeValue !== n.nodeValue) o.nodeValue = n.nodeValue; return; }
   for (const a of [...o.attributes]) if (!n.hasAttribute(a.name)) o.removeAttribute(a.name);
   for (const a of n.attributes) if (o.getAttribute(a.name) !== a.value) o.setAttribute(a.name, a.value);
+  if (o._flyHidden === 'collapse') o.style.display = 'none'; else if (o._flyHidden) o.style.visibility = 'hidden'; // 飛牌還沒落地：重畫時不能讓這張牌先露出來 (手牌會閃一下)
   o.onclick = n.onclick;
   patchChildren(o, [...n.childNodes]);
 }
@@ -917,9 +926,9 @@ function renderGame() {
     const mine = toMe && !isSpectator ? (S.swapIn || []) : [];
     const h = 66;
     swapEv.gone.forEach((g, n) => {
-      const d = n * 220;
+      const d = n * (mine.length ? 70 : 220); // 自己的牌幾乎同時落地，手牌只會長開一次 (間隔太大會一張一張長開，像重複縮放)
       if (mine[n] != null) {
-        flyToEl({ file: tileFile(mine[n]), mode: 'flipUp', from: dealerRect(h), ms: 720, delay: d, find: () => $('myHand').querySelectorAll('.tile.swapin')[n] || null, fallback: () => centerRect($('myHand'), h) });
+        flyToEl({ file: tileFile(mine[n]), mode: 'flipUp', from: dealerRect(h), ms: 720, delay: d, collapse: true, find: () => $('myHand').querySelectorAll('.tile.swapin')[n] || null, fallback: () => centerRect($('myHand'), h) });
       } else {
         flyToEl({ file: null, mode: 'back', from: dealerRect(h), ms: 720, delay: d, find: () => null, fallback: () => centerRect(kp === 0 ? $('myHand') : $('seat' + kp), h) });
       }
@@ -1201,7 +1210,7 @@ function renderGame() {
         const fresh = handTiles().filter((el) => (left[+el.dataset.t] > 0 ? (left[+el.dataset.t]--, false) : true));
         fresh.forEach((el, r) => {
           const ft = +el.dataset.t;
-          flyToEl({ file: tileFile(ft), mode: 'flipUp', from: dealerRect(70), ms: FLY_FAST, delay: base + 450 + r * 180,
+          flyToEl({ file: tileFile(ft), mode: 'flipUp', from: dealerRect(70), ms: FLY_FAST, delay: base + 450 + r * 180, collapse: true,
             find: () => (el.isConnected ? el : handTiles().find((x) => +x.dataset.t === ft) || null),
             fallback: () => centerRect(handEl, 70) });
         });
