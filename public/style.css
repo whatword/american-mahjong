@@ -3104,7 +3104,7 @@ button.danger {
 
 /* check */
 #actions button.rbtn.rec,
-#actions .chiopt.rec { box-shadow: 0 0 0 3px #ffd24d, 0 0 14px #ffd24d; }
+#actions .chiopt.rec { box-shadow: 0 0 0 3px #ffd24d, 0 0 14px #ffd24d !important; }
 #actions .rec-tip { color: #ffd24d; }
 
 /* 立體牌面 (tile3d.js 渲染完成後 html 會加上 tiles3d)：厚度已經畫進圖裡，不再用陰影模擬 */
@@ -3266,8 +3266,8 @@ canvas.fly3d {
   display: none;
 }
 
-/* 操作區的提示文字一律隱藏 */
-#actions .hint,
+/* 操作區的提示文字一律隱藏 (check 模式的推薦文字除外) */
+#actions .hint:not(.rec-tip),
 #stateHint {
   display: none !important;
 }

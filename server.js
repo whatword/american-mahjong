@@ -40,11 +40,33 @@ const FLOWER_DRAW_MS = Math.round(FLOWER_MS * 0.6); // 花牌放進花區、喊�
 // 玩家思考太久時發牌機的吐槽：由伺服器挑選並同時送給所有玩家與觀戰者，大家看到的內容一致
 const NAG_MS = Number(process.env.NAG_MS ?? 8000);
 const NAG_LINES = [
-  '你在幫牌辦退休嗎？', '我剛睡醒，現在換誰？', '好了沒？晚餐都涼了！', '牌太重？需要搬家公司嗎？',
-  '你在等牌長腳走出去嗎？', '別算牌了！去算命比較快！', '別在這思考人生！', '這局打完，孫子都上大學了！',
-  '你跟牌有血緣關係嗎？捨不得？', '慢慢想，反正等一下還是會放槍！', '根本沒聽牌，想那麼久幹嘛？', '快一點，青春都浪費了！',
-  '在逛百貨公司是不是？選多久？', '要過年了同學！打不打？', '看這麼久，寫考卷是不是？', '這張牌是你的傳家寶嗎？',
-  '你在等這張牌升值，還是等發霉？',
+  '好了沒？晚餐都涼了！',
+  '牌太重？需要搬家公司嗎？',
+  '你在等牌長腳走出去嗎？',
+  '別算牌了！去算命比較快！',
+  '別在這思考人生！快打！',
+  '這局打完，孫子都上大學了！',
+  '你跟牌有血緣關係嗎？捨不得？',
+  '慢慢想，反正還是會放槍！',
+  '根本沒聽牌，想那麼久幹嘛？',
+  '快一點，青春都浪費了！',
+  '在逛百貨公司是不是？選多久？',
+  '要過年了同學！打不打？',
+  '看這麼久，寫考卷是不是？',
+  '這張牌是你的傳家寶嗎？',
+  '你在等這張牌升值嗎？',
+  '這張牌要發霉了！還不打！',
+  '我們都睡著了！到底打不打？',
+  '這牌是有三秒膠？黏在手上？',
+  '我阿嬤打的都比你快！',
+  '你在跟牌培養感情嗎？',
+  '這張牌是你的初戀情人嗎？',
+  '你是樹懶派來的臥底嗎？',
+  '你要不要擲筊問神還比較快！',
+  '你在幫牌取名字嗎？',
+  '你在幫牌做健康檢查嗎？',
+  '慢慢來並沒有比較快！',
+  '時間就是金錢！',
 ];
 // ---------- 靜態檔案 ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
@@ -1515,6 +1537,17 @@ class Room {
       v.myCover = me.cover ? me.cover.filter((t) => t !== null) : [];
       v.drawn = drawn;
       if (this.phase === 'discard' && this.turn === i) v.actions = this.selfActions(i);
+      // check：自己回合可以槓 (暗槓、加槓) 時，推薦要不要槓
+      if (me.ws && me.ws.check && v.actions && (v.actions.angang.length || v.actions.jiagang.length) && !v.actions.hu && !v.actions.locked) {
+        const key = `${this.handNo}|${me.hand.join(',')}|${me.drawn}|${me.melds.length}|${v.actions.angang}|${v.actions.jiagang}`;
+        if (!this.kongHintCache) this.kongHintCache = {};
+        if (!this.kongHintCache[i] || this.kongHintCache[i].key !== key) {
+          let hint = null;
+          try { hint = AI.decideKong(this, i, v.actions) || { type: 'pass' }; } catch (e) { console.error('槓牌推薦失敗', e.message); }
+          this.kongHintCache[i] = { key, hint };
+        }
+        v.kongHint = this.kongHintCache[i].hint;
+      }
       v.ting = this.tingInfo(i);
       v.watchedBy = this.phase !== 'over'
         ? this.seats.filter((s, p) => p !== i && s && (s.yan || s.migi) && s.viewSeat === i).map((s) => s.name)

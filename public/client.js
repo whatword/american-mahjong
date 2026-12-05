@@ -1505,10 +1505,13 @@ function renderActionsInto(box) {
       const doKong = (k) => { kongPick = false; tingChoice = false; yanChoice = false; send({ type: k.type, tile: k.tile }); };
       roundBtn(row, '吃', 'chi', false);
       roundBtn(row, '碰', 'pong', false);
-      roundBtn(row, '槓', 'kong', kongs.length > 0, kongs.length > 0 ? () => {
+      const kongBtn = roundBtn(row, '槓', 'kong', kongs.length > 0, kongs.length > 0 ? () => {
         if (kongs.length === 1) doKong(kongs[0]);
         else { kongPick = !kongPick; tingChoice = false; yanChoice = false; renderGame(); }
       } : null, kongPick);
+      // check：推薦要不要槓
+      const kh = CHECK && eyeOn ? S.kongHint : null;
+      if (kh && kh.type !== 'pass' && kongBtn) kongBtn.classList.add('rec');
       roundBtn(row, '聽', 'ting', tingList.length > 0 || inTing, () => {
         if (inTing) {
           kongPick = false; tingChoice = false; yanChoice = false; selected = null;
@@ -1534,6 +1537,7 @@ function renderActionsInto(box) {
           const d = document.createElement('div');
           d.className = 'chiopt';
           d.title = k.type === 'angang' ? '暗槓' : '加槓';
+          if (kh && kh.type === k.type && kh.tile === k.tile) d.classList.add('rec');
           d.appendChild(tileEl(k.tile, 'sm'));
           d.onclick = () => doKong(k);
           pick.appendChild(d);
@@ -1541,6 +1545,10 @@ function renderActionsInto(box) {
         row.appendChild(pick);
       }
       box.appendChild(row);
+      if (kh) {
+        const kt = Object.assign(document.createElement('span'), { className: 'hint rec-tip', textContent: kh.type === 'pass' ? '推薦：不槓' : `推薦：${kh.type === 'angang' ? '暗槓' : '加槓'} ${tileName(kh.tile)}` });
+        box.appendChild(kt);
+      }
     }
     if (box.children.length === 1) {
       const tingTip = S.ting && S.ting.byDiscard ? '・▲ 打出就聽牌，點選看聽什麼' : '';
