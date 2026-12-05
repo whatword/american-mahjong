@@ -729,6 +729,7 @@ class Room {
     // 過水：之前可以胡卻沒胡，要等自己打出一張牌後才能再胡別人打的牌 (自摸不受影響)
     if (G.canWin([...s.hand, tile], s.melds.length) && !s.noRon) o.hu = true;
     if (s.migi || s.yan) { o.any = o.hu; o.forced = o.hu; return o; } // MIGI／眼牌後只能胡，且有槍牌必須胡
+    if (s.ting) { o.any = o.hu; return o; } // 聽牌後只能胡，不詢問吃／碰／槓 (可選擇不胡)
     // 過碰：之前放棄碰同一張牌，且自己尚未打出牌，就不能再碰/槓
     // 自己剛打出的牌，在還沒輪到自己之前，別家打出同一張也不能碰/槓/吃 (打 1 又碰 1 沒有意義)
     const justOut = s.justDiscarded === tile;

@@ -912,7 +912,8 @@ function renderGame() {
   } else if (S.phase === 'claim') {
     info = `<div>${S.seats[S.last.from].name} ${S.last.rob ? '加槓' : '打出'} <b>${tileName(S.last.tile)}</b></div>` +
       (S.last.rob ? '<div>可搶槓</div>' : '') +
-      (S.waiting && S.waiting.length ? '<div>等待其他玩家</div>' : '');
+      (S.waiting && S.waiting.length ? '<div>等待其他玩家</div>' : '') +
+      (!isSpectator && S.seats[me] && S.seats[me].ting && !S.seats[me].yan && !S.seats[me].migi && S.last.from !== me ? '<div class="hint">聽牌中：不能吃／碰／槓，只能胡牌</div>' : '');
   } else if (S.phase === 'dice' && S.dice) {
     info = diceInfo();
   } else if (S.phase === 'seatPick' && S.seatPick) {
