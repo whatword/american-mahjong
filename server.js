@@ -20,12 +20,12 @@ const CLAIM_MS = 20000;
 const TURN_MS = 45000;
 const NEXT_HAND_MS = Number(process.env.NEXT_HAND_MS ?? 15000);
 const SWAP_MS = 20000;
-const SEAT_LAND_MS = Number(process.env.SEAT_LAND_MS ?? 1100); // 抓位：最後一張風牌飛到玩家座位後，等動畫結束才排座位
-const DEAL_ANIM_MS = Number(process.env.DEAL_ANIM_MS ?? 5200); // 發牌動畫的時間，播完才補花、換牌
-const DOOR_ANIM_MS = Number(process.env.DOOR_ANIM_MS ?? 1500); // 開門：發牌機發一張門牌給莊家的動畫時間
+const SEAT_LAND_MS = Number(process.env.SEAT_LAND_MS ?? 800); // 抓位：最後一張風牌飛到玩家座位後，等動畫結束才排座位
+const DEAL_ANIM_MS = Number(process.env.DEAL_ANIM_MS ?? 3300); // 發牌動畫的時間，播完才補花、換牌
+const DOOR_ANIM_MS = Number(process.env.DOOR_ANIM_MS ?? 800); // 開門：發牌機發一張門牌給莊家的動畫時間
 const FLOWER_ANIM_MS = Number(process.env.FLOWER_ANIM_MS ?? 2400); // 補花：發牌機補牌給有花的玩家的動畫時間 (每多一朵花再加 250ms)
-const SEAT_DEAL_MS = Number(process.env.SEAT_DEAL_MS ?? 700); // 抓位：發牌機每發一張風牌的間隔
-const SEAT_SHOW_MS = Number(process.env.SEAT_SHOW_MS ?? 1200); // 座位結果展示時間
+const SEAT_DEAL_MS = Number(process.env.SEAT_DEAL_MS ?? 450); // 抓位：發牌機每發一張風牌的間隔
+const SEAT_SHOW_MS = Number(process.env.SEAT_SHOW_MS ?? 900); // 座位結果展示時間
 const DICE_MS = Number(process.env.DICE_MS ?? 1200); // 自動擲骰前的等待時間
 const DICE_SHOW_MS = Number(process.env.DICE_SHOW_MS ?? 3500); // 骰子結果展示時間 (含發牌機射出骰子、骰子在桌上滾動的時間)
 const SELECT_MS = 40000;
@@ -37,6 +37,15 @@ const BOT_DELAY = Number(process.env.BOT_DELAY ?? 700);
 const FLOWER_MS = Number(process.env.FLOWER_MS ?? 350); // 補花：花牌留在手牌的展示時間 (0 = 不等待，測試用)
 const FLOWER_DRAW_MS = Math.round(FLOWER_MS * 0.6); // 花牌放進花區、喊「花」後，到補牌的間隔
 
+// 玩家思考太久時發牌機的吐槽：由伺服器挑選並同時送給所有玩家與觀戰者，大家看到的內容一致
+const NAG_MS = Number(process.env.NAG_MS ?? 8000);
+const NAG_LINES = [
+  '你在幫牌辦退休嗎？', '我剛睡醒，現在換誰？', '好了沒？晚餐都涼了！', '牌太重？需要搬家公司嗎？',
+  '你在等牌長腳走出去嗎？', '別算牌了！去算命比較快！', '別在這思考人生！', '這局打完，孫子都上大學了！',
+  '你跟牌有血緣關係嗎？捨不得？', '慢慢想，反正等一下還是會放槍！', '根本沒聽牌，想那麼久幹嘛？', '快一點，青春都浪費了！',
+  '在逛百貨公司是不是？選多久？', '要過年了同學！打不打？', '看這麼久，寫考卷是不是？', '這張牌是你的傳家寶嗎？',
+  '你在等這張牌升值，還是等發霉？',
+];
 // ---------- 靜態檔案 ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
 const server = http.createServer((req, res) => {
@@ -378,7 +387,9 @@ class Room {
         const most = Math.max(...this.seats.map((x) => x.flowers.length));
         if (!most) return finish();
         this.dealStage = 'flower';
-        wait(FLOWER_ANIM_MS ? FLOWER_ANIM_MS + 250 * (most - 1) : 0, finish);
+        // 一家補完才換下一家：每家 650ms + 每多一朵花 180ms，最後留 900ms 讓最後一張牌飛完
+        const total = this.seats.reduce((sum, x) => (x.flowers.length ? sum + 650 + 180 * (x.flowers.length - 1) : sum), 0);
+        wait(FLOWER_ANIM_MS ? total + 900 : 0, finish);
       };
       step(0);
     };
@@ -674,6 +685,28 @@ class Room {
     const seq = this.seq;
     this.deadline = Date.now() + ms;
     this.timer = setTimeout(() => { if (seq === this.seq) fn(); }, ms);
+    this.scheduleNag(seq);
+  }
+  // 同一個等待期間，每 NAG_MS 由伺服器挑一句不重複的吐槽，廣播給所有人
+  scheduleNag(seq) {
+    clearTimeout(this.nagTimer);
+    this.nagUsed = new Set();
+    if (!NAG_MS) return;
+    const step = () => {
+      if (seq !== this.seq || !['discard', 'lastDraw', 'claim'].includes(this.phase)) return;
+      const left = NAG_LINES.filter((_, n) => !this.nagUsed.has(n));
+      if (left.length) {
+        const text = left[Math.floor(Math.random() * left.length)];
+        this.nagUsed.add(NAG_LINES.indexOf(text));
+        const msg = { type: 'dealerNag', text };
+        for (const x of this.seats) if (x && x.ws) send(x.ws, msg);
+        for (const [sws] of this.spectators) if (sws.readyState === 1) send(sws, msg);
+      }
+      this.nagTimer = setTimeout(step, NAG_MS);
+      if (this.nagTimer.unref) this.nagTimer.unref();
+    };
+    this.nagTimer = setTimeout(step, NAG_MS);
+    if (this.nagTimer.unref) this.nagTimer.unref();
   }
 
   // ----- 玩家可選動作 -----

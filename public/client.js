@@ -286,6 +286,7 @@ function connect(name, email) {
     else if (m.type === 'state') { S = m; render(); }
     else if (m.type === 'toast') toast(m.text);
     else if (m.type === 'say') showSay(m);
+    else if (m.type === 'dealerNag') { if (S && ['discard', 'lastDraw', 'claim'].includes(S.phase)) showDealerNag(m.text); }
     else if (m.type === 'specJoin') showSpecJoin(m.name);
     else if (m.type === 'recommend') {
       if (!S || S.phase !== 'discard' || S.turn !== S.you) return;
@@ -941,7 +942,7 @@ function renderGame() {
       const was = seatPickSeen.owners ? seatPickSeen.owners[n] : slot.owner;
       if (slot.owner === null || was !== null) return;
       const k = (slot.owner - me + 4) % 4;
-      flyToEl({ file: tileFile(27 + slot.wind), mode: 'flipUp', from: dealerRect(70), ms: 600, delay: 0, find: () => (k === 0 ? $('myMelds') : $('seat' + k)).querySelector('.seatwind .tile'), fallback: () => centerRect(k === 0 ? $('myHand') : $('seat' + k), 70) });
+      flyToEl({ file: tileFile(27 + slot.wind), mode: 'flipUp', from: dealerRect(70), ms: 420, delay: 0, find: () => (k === 0 ? $('myMelds') : $('seat' + k)).querySelector('.seatwind .tile'), fallback: () => centerRect(k === 0 ? $('myHand') : $('seat' + k), 70) });
     });
     seatPickSeen.owners = S.seatPick.slots.map((x) => x.owner);
   } else seatPickSeen.key = null;
@@ -1122,9 +1123,11 @@ function renderGame() {
   (S.hand || []).forEach((t, k) => addTile(t, tingable(t) + locked + migiDim(t) + swapped(t) + (forbid.has(t) ? ' forbid' : ''), k));
   if (S.drawn != null) addTile(S.drawn, 'drawn' + tingable(S.drawn) + migiDim(S.drawn) + swapped(S.drawn), 'drawn');
   patchChildren(handEl, [...hand.childNodes]);
+  const prevSnap = swapSeen.snap;
   swapSeen.snap = [...handEl.querySelectorAll('.tile')].map((e) => ({ t: +e.dataset.t, rect: e.getBoundingClientRect() }));
   // ---- 發牌、摸牌、補花、槓後補牌：畫面都畫好之後才找目的地 ----
   const FLY_SLOW = 720; // 這幾種飛牌慢一點，才看得清楚
+  const FLY_FAST = 480; // 開門、開局補花：節奏快一點
   const center = () => $('center');
   const handTiles = () => [...handEl.querySelectorAll('.tile')];
   const handNow = handTiles().length;
@@ -1132,7 +1135,10 @@ function renderGame() {
   let dealing = false;
   if (drawSeen.hand !== S.handNo) {
     // 新的一局：手牌還是空的就等發牌，已經有牌 (重新連線) 就不播
-    Object.assign(drawSeen, { hand: S.handNo, drawn: undefined, turn: null, phase: null, armed: handNow === 0, flowers: [], kongs: [] });
+    Object.assign(drawSeen, { hand: S.handNo, me, drawn: undefined, turn: null, phase: null, armed: handNow === 0, flowers: [], kongs: [] });
+  } else if (drawSeen.me !== me) {
+    // 觀戰者切換視角：只是換看另一家的牌，不是新的一局，不播發牌、補花、摸牌動畫
+    Object.assign(drawSeen, { me, drawn: undefined, turn: null, phase: null, armed: false, flowers: [], kongs: [], doorHand: S.handNo });
   } else if (drawSeen.armed && handNow > 0) {
     drawSeen.armed = false;
     dealing = true;
@@ -1140,8 +1146,8 @@ function renderGame() {
   const kg = (j) => drawSeen.kongs[j] !== undefined && kongCount(j) > drawSeen.kongs[j];
   if (dealing && !noMotion.matches && !document.hidden) {
     // 發牌：發牌機一家一家轉過去，一張一張把牌彈出去；自己的牌飛到手牌的位置並翻開
-    const GAP = 50; // 每張牌的間隔 (ms)
-    const TURN = 360; // 轉向下一家的時間 (ms)
+    const GAP = 30; // 每張牌的間隔 (ms)
+    const TURN = 220; // 轉向下一家的時間 (ms)
     let base = 0;
     // 從當前莊家開始，依座位順序一家一家發
     for (let q = 0; q < 4; q++) {
@@ -1149,13 +1155,13 @@ function renderGame() {
       if (k === 0) {
         const mine = handTiles().length;
         handTiles().forEach((el, n) => {
-          flyToEl({ file: tileFile(+el.dataset.t), mode: 'flipUp', from: dealerRect(70), ms: FLY_SLOW, delay: base + n * GAP, find: () => handTiles()[n] || null, fallback: () => centerRect(handEl, 70) });
+          flyToEl({ file: tileFile(+el.dataset.t), mode: 'flipUp', from: dealerRect(70), ms: FLY_FAST, delay: base + n * GAP, find: () => handTiles()[n] || null, fallback: () => centerRect(handEl, 70) });
         });
         base += mine * GAP + TURN;
       } else {
         const c = Math.min(S.seats[j].handCount || 0, 16);
         for (let n = 0; n < c; n++) {
-          flyToEl({ file: null, mode: 'back', from: dealerRect(50), ms: FLY_SLOW, delay: base + n * GAP, find: () => null, fallback: () => centerRect($('seat' + k), 50) });
+          flyToEl({ file: null, mode: 'back', from: dealerRect(50), ms: FLY_FAST, delay: base + n * GAP, find: () => null, fallback: () => centerRect($('seat' + k), 50) });
         }
         base += c * GAP + TURN;
       }
@@ -1166,25 +1172,41 @@ function renderGame() {
     drawSeen.doorHand = S.handNo;
     const dk = (S.dealer - me + 4) % 4;
     if (dk === 0 && S.drawn != null) {
-      flyToEl({ file: tileFile(S.drawn), mode: 'flipUp', from: dealerRect(70), ms: FLY_SLOW, delay: 300,
+      flyToEl({ file: tileFile(S.drawn), mode: 'flipUp', from: dealerRect(70), ms: FLY_FAST, delay: 150,
         find: () => handEl.querySelector('.tile.drawn'),
         fallback: () => { const b = handEl.getBoundingClientRect(); return { left: b.right - 60, top: b.top, width: 52, height: 70 }; } });
     } else if (dk !== 0) {
-      flyToEl({ file: null, mode: 'back', from: dealerRect(50), ms: FLY_SLOW, delay: 300, find: () => null, fallback: () => centerRect($('seat' + dk), 50) });
+      flyToEl({ file: null, mode: 'back', from: dealerRect(50), ms: FLY_FAST, delay: 150, find: () => null, fallback: () => centerRect($('seat' + dk), 50) });
     }
   }
   if (!dealing && drawSeen.hand === S.handNo && !drawSeen.armed) {
     // 補花：花牌從手上 (別家從座位) 飛到花區；別家補的牌再從牌桌中心飛過去
-    for (let j = 0; j < 4; j++) {
+    // 從莊家開始，一家補完再換下一家 (每家佔用的時間要跟伺服器的等待時間一致)
+    let base = 0;
+    for (let q = 0; q < 4; q++) {
+      const j = (S.dealer + q) % 4;
       const fls = S.seats[j].flowers, before = drawSeen.flowers[j], k = (j - me + 4) % 4;
       if (before === undefined || fls.length <= before) continue;
       for (let f = before; f < fls.length; f++) {
         const t = fls[f], n = f - before;
-        const src = k === 0 ? (swapSeen.snap.find((x) => x.t === t) || {}).rect || centerRect(handEl, 70) : centerRect($('seat' + k), 50);
+        const src = k === 0 ? (prevSnap.find((x) => x.t === t) || {}).rect || centerRect(handEl, 70) : centerRect($('seat' + k), 50);
         const box = () => (k === 0 ? $('myMelds').lastElementChild : $('seat' + k).querySelector('.flw'));
-        flyToEl({ file: tileFile(t), mode: 'front', from: src, ms: FLY_SLOW, delay: n * 250, find: () => (box() ? box().lastElementChild : null), fallback: () => centerRect(k === 0 ? $('myMelds') : $('seat' + k), 40) });
-        flyToEl({ file: null, mode: 'back', from: dealerRect(k === 0 ? 70 : 50), ms: FLY_SLOW, delay: 700 + n * 250, find: () => null, fallback: () => (k === 0 ? centerRect(handEl, 70) : centerRect($('seat' + k), 50)) });
+        flyToEl({ file: tileFile(t), mode: 'front', from: src, ms: FLY_FAST, delay: base + n * 180, find: () => (box() ? box().lastElementChild : null), fallback: () => centerRect(k === 0 ? $('myMelds') : $('seat' + k), 40) });
+        if (k !== 0) flyToEl({ file: null, mode: 'back', from: dealerRect(50), ms: FLY_FAST, delay: base + 450 + n * 180, find: () => null, fallback: () => centerRect($('seat' + k), 50) });
       }
+      if (k === 0) {
+        // 補進手牌的牌要由發牌機發出：新進手牌的牌先藏起來，等發牌機的牌飛到才顯示
+        const left = {};
+        for (const x of prevSnap) left[x.t] = (left[x.t] || 0) + 1;
+        const fresh = handTiles().filter((el) => (left[+el.dataset.t] > 0 ? (left[+el.dataset.t]--, false) : true));
+        fresh.forEach((el, r) => {
+          const ft = +el.dataset.t;
+          flyToEl({ file: tileFile(ft), mode: 'flipUp', from: dealerRect(70), ms: FLY_FAST, delay: base + 450 + r * 180,
+            find: () => (el.isConnected ? el : handTiles().find((x) => +x.dataset.t === ft) || null),
+            fallback: () => centerRect(handEl, 70) });
+        });
+      }
+      base += 650 + 180 * (fls.length - before - 1);
     }
     // 自己摸牌 (含補花、槓後補牌)：從牌桌中心翻開飛到摸牌位
     // 換牌結束後莊家直接帶著 17 張牌開始出牌，不是摸牌，不播
@@ -1652,31 +1674,20 @@ function renderResult() {
 }
 
 let clockDeadline = 0, clockTotal = 0;
-// 玩家思考太久：發牌機每 5 秒隨機吐槽一句，同一個讀秒內不重複
-const NAG_LINES = [
-  '你在幫牌辦退休嗎？', '我剛睡醒，現在換誰？', '好了沒？晚餐都涼了！', '牌太重？需要搬家公司嗎？',
-  '你在等牌長腳走出去嗎？', '別算牌了！去算命比較快！', '別在這思考人生！', '這局打完，孫子都上大學了！',
-  '你跟牌有血緣關係嗎？捨不得？', '慢慢想，反正等一下還是會放槍！', '根本沒聽牌，想那麼久幹嘛？', '快一點，青春都浪費了！',
-  '在逛百貨公司是不是？選多久？', '要過年了同學！打不打？', '看這麼久，寫考卷是不是？', '這張牌是你的傳家寶嗎？',
-  '你在等這張牌升值，還是等發霉？',
-];
-const nag = { key: null, last: 0, used: new Set() };
+// 玩家思考太久：發牌機的吐槽由伺服器挑選、同時送給所有人 (dealerNag)，這裡只負責顯示；換到下一個等待階段就收起來
+const nag = { key: null };
+function showDealerNag(text) {
+  Object.assign(dealerShout, { text, until: Date.now() + 3000, nag: true });
+  syncDealerSay();
+  setTimeout(syncDealerSay, 3050);
+}
 function nagTick() {
   const thinking = S.phase === 'discard' || S.phase === 'lastDraw' || S.phase === 'claim';
   const key = thinking ? `${S.handNo}|${S.phase}|${S.turn}|${S.deadline}` : null;
   if (key !== nag.key) {
-    nag.key = key; nag.last = Date.now(); nag.used = new Set();
+    nag.key = key;
     if (dealerShout.nag) { dealerShout.text = null; dealerShout.until = 0; dealerShout.nag = false; syncDealerSay(); }
   }
-  if (!key || Date.now() - nag.last < 5000) return;
-  nag.last = Date.now();
-  const left = NAG_LINES.filter((_, n) => !nag.used.has(n));
-  if (!left.length) return;
-  const line = left[Math.floor(Math.random() * left.length)];
-  nag.used.add(NAG_LINES.indexOf(line));
-  Object.assign(dealerShout, { text: line, until: Date.now() + 4000, nag: true });
-  syncDealerSay();
-  setTimeout(syncDealerSay, 4050);
 }
 function startTimer() {
   clearInterval(tick);
@@ -1715,7 +1726,7 @@ function showSpecJoin(name) {
 }
 
 const DICE_FACE = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
-// 牌桌上的 3D 骰子：發牌機把 3 顆骰子分別射向三位閒家，在牌桌上滾動後停下
+// 牌桌上的 3D 骰子：發牌機把 3 顆骰子分別射向右邊、自己、左邊，在牌桌上滾動後停下
 function syncDice3d() {
   if (!diceTable) return;
   if (S.phase !== 'dice' || !S.dice) { diceSeen.key = null; diceTable.clear(); return; }
@@ -1730,7 +1741,7 @@ function syncDice3d() {
   const dir = [[0, 1], [1, 0], [0, -1], [-1, 0]]; // 自己 (下)、下家 (右)、對家 (上)、上家 (左)
   const rnd = (n) => (Math.random() * 2 - 1) * n;
   const items = d.values.map((value, j) => {
-    const k = ((d.thrower + 1 + j) % 4 - S.you + 4) % 4; // 第 j 位閒家在畫面上的方向
+    const k = [1, 0, 3][j]; // 只往右、自己、左三個方向丟，不往上丟 (上方會被對話框擋住)
     const [dx, dy] = dir[k];
     const along = 0.5 + Math.random() * 0.12; // 沿著朝向那位玩家的方向，離中心的距離 (佔半個牌桌的比例)
     const to = {
