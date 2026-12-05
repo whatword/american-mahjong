@@ -140,7 +140,8 @@ function flyClaim(from, t, k, size) {
   const land = () => {
     landed = true;
     const b = box();
-    if (b) for (const e of b.querySelectorAll('.tile')) e.style.visibility = '';
+    if (b) for (const e of b.querySelectorAll('.tile')) { e.style.visibility = ''; e._flyHidden = false; }
+    if (hidden) { hidden.style.visibility = ''; hidden._flyHidden = false; }
   };
   flyer.fly({ file: tileFile(t), from, to: target, ms: 460, onLand: land }).catch((e) => { console.warn(e); land(); });
 }
