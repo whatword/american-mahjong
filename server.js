@@ -20,10 +20,14 @@ const CLAIM_MS = 20000;
 const TURN_MS = 45000;
 const NEXT_HAND_MS = Number(process.env.NEXT_HAND_MS ?? 15000);
 const SWAP_MS = 20000;
-const SEAT_MS = 30000; // 選座位等待時間
-const SEAT_SHOW_MS = Number(process.env.SEAT_SHOW_MS ?? 3000); // 座位結果展示時間
+const SEAT_LAND_MS = Number(process.env.SEAT_LAND_MS ?? 1100); // 抓位：最後一張風牌飛到玩家座位後，等動畫結束才排座位
+const DEAL_ANIM_MS = Number(process.env.DEAL_ANIM_MS ?? 5200); // 發牌動畫的時間，播完才補花、換牌
+const DOOR_ANIM_MS = Number(process.env.DOOR_ANIM_MS ?? 1500); // 開門：發牌機發一張門牌給莊家的動畫時間
+const FLOWER_ANIM_MS = Number(process.env.FLOWER_ANIM_MS ?? 2400); // 補花：發牌機補牌給有花的玩家的動畫時間 (每多一朵花再加 250ms)
+const SEAT_DEAL_MS = Number(process.env.SEAT_DEAL_MS ?? 700); // 抓位：發牌機每發一張風牌的間隔
+const SEAT_SHOW_MS = Number(process.env.SEAT_SHOW_MS ?? 1200); // 座位結果展示時間
 const DICE_MS = Number(process.env.DICE_MS ?? 1200); // 自動擲骰前的等待時間
-const DICE_SHOW_MS = Number(process.env.DICE_SHOW_MS ?? 2500); // 骰子結果展示時間
+const DICE_SHOW_MS = Number(process.env.DICE_SHOW_MS ?? 3500); // 骰子結果展示時間 (含發牌機射出骰子、骰子在桌上滾動的時間)
 const SELECT_MS = 40000;
 const PICK_MS = 30000;
 const FORCED_PICK_MS = Number(process.env.FORCED_PICK_MS ?? 1500); // 每家都只剩一張可取時，自動取牌前的展示時間
@@ -232,13 +236,13 @@ class Room {
     // tiles: 海底上 4 張蓋著的風牌 (隨機)；owners: 位置 -> 選擇者座位；picks: 風 -> 選擇者座位
     this.seatPick = { tiles: G.shuffle([0, 1, 2, 3]), owners: [null, null, null, null], picks: {}, done: false };
     this.phase = 'seatPick';
-    this.sys(`第 ${this.jiang} 將開始，請選擇座位（東南西北）`);
-    this.setTimer(SEAT_MS, () => this.autoSeatPick());
+    this.sys(`第 ${this.jiang} 將開始，發牌機抓位（東南西北）`);
+    this.setTimer(SEAT_DEAL_MS, () => this.dealSeatStep());
     this.broadcast();
     this.maybeAct();
   }
 
-  // slot：玩家點的是第幾張蓋牌 (0-3)，翻開後才知道是哪個風
+  // slot：發給玩家的是第幾張蓋牌 (0-3)，翻開後才知道是哪個風 (由發牌機隨機決定，玩家不能自己選)
   pickSeat(i, slot) {
     const sp = this.seatPick;
     if (this.phase !== 'seatPick' || sp.done) return;
@@ -247,32 +251,23 @@ class Room {
     const wind = sp.tiles[slot];
     sp.owners[slot] = i;
     sp.picks[wind] = i;
-    this.sys(`${this.seats[i].name} 選了「${['東', '南', '西', '北'][wind]}」`);
-    if (Object.keys(sp.picks).length === 3) {
-      // 只剩最後一張風牌：直接幫最後一位玩家選好
-      const last = [0, 1, 2, 3].find((p) => !sp.owners.includes(p));
-      const free = sp.owners.findIndex((o) => o === null);
-      if (last !== undefined && free >= 0) {
-        const w = sp.tiles[free];
-        sp.owners[free] = last;
-        sp.picks[w] = last;
-        this.sys(`${this.seats[last].name} 只剩最後一張，自動選了「${['東', '南', '西', '北'][w]}」`);
-      }
-    }
-    if (Object.keys(sp.picks).length === 4) this.applySeats();
-    else this.broadcast();
+    this.sys(`發牌機發給 ${this.seats[i].name}「${['東', '南', '西', '北'][wind]}」`);
+    this.broadcast();
   }
 
-  autoSeatPick() {
+  // 發牌機依座位順序，每次隨機發一張風牌給還沒有座位的玩家；發完四張就決定座位
+  dealSeatStep() {
     const sp = this.seatPick;
     if (this.phase !== 'seatPick' || sp.done) return;
-    for (let i = 0; i < 4 && !sp.done; i++) {
-      if (sp.owners.includes(i)) continue;
-      const free = [0, 1, 2, 3].filter((k) => sp.owners[k] === null);
-      this.pickSeat(i, free[Math.floor(Math.random() * free.length)]);
-    }
+    const i = [0, 1, 2, 3].find((p) => !sp.owners.includes(p));
+    if (i === undefined) return;
+    const free = [0, 1, 2, 3].filter((k) => sp.owners[k] === null);
+    this.pickSeat(i, free[Math.floor(Math.random() * free.length)]);
+    if (this.phase !== 'seatPick' || sp.done) return;
+    if (Object.keys(sp.picks).length < 4) this.setTimer(SEAT_DEAL_MS, () => this.dealSeatStep());
+    else if (SEAT_LAND_MS) this.setTimer(SEAT_LAND_MS, () => this.applySeats()); // 等最後一張牌飛到座位
+    else this.applySeats();
   }
-
   // 依選到的風重排座位：東=座位0，依打牌順序 南=1、西=2、北=3
   applySeats() {
     const sp = this.seatPick;
@@ -306,10 +301,14 @@ class Room {
     for (const s of this.seats) { s.hand = []; s.melds = []; s.flowers = []; s.discards = []; s.drawn = null; s.cover = null; s.taken = []; s.confirmed = false; s.noPong = new Set(); s.migi = false; s.ting = false; s.yan = false; s.viewSeat = null; s.swapIn = null; s.forbid = null; s.justDiscarded = null; s.noRon = false; s.dn = 0; }
     this.breakInfo = null;
     this.handDice = null;
+    this.dealStage = null;
     if (firstHand) {
+      // 抓位完成：東家 (座位 0) 就是莊家，直接擲骰開門
       this.seatPick = null;
-      this.enterDice('dealer', 0); // 選到「東」的玩家擲骰決定起莊
-    } else this.enterDice('break', this.dealer);
+      this.dealer = 0;
+      this.startDealer = 0;
+    }
+    this.enterDice('break', this.dealer);
   }
 
   // ----- 擲骰 -----
@@ -330,19 +329,13 @@ class Room {
     const target = (i + total - 1) % 4;
     Object.assign(this.dice, { values, total, target, rolledAt: Date.now() });
     const who = this.seats[i].name;
-    if (this.dice.stage === 'dealer') this.sys(`${who} 擲骰 ${values.join('、')} 共 ${total} 點，由 ${this.seats[target].name} 起莊（東風）`);
-    else this.sys(`莊家 ${who} 擲骰 ${values.join('、')} 共 ${total} 點，從 ${this.seats[target].name} 的牌牆第 ${total + 1} 墩開門`);
+    this.sys(`莊家 ${who} 擲骰 ${values.join('、')} 共 ${total} 點，從 ${this.seats[target].name} 的牌牆第 ${total + 1} 墩開門`);
     this.setTimer(DICE_SHOW_MS, () => this.afterDice());
     this.broadcast();
   }
 
   afterDice() {
     const d = this.dice;
-    if (d.stage === 'dealer') {
-      this.dealer = d.target;
-      this.startDealer = d.target;
-      return this.enterDice('break', this.dealer);
-    }
     this.handDice = d.values;
     this.dealHand(d.target, d.total);
   }
@@ -358,29 +351,50 @@ class Room {
     this.called = false; // 是否有人吃/碰/槓過
     for (let r = 0; r < 16; r++) for (let i = 0; i < 4; i++) this.seats[i].hand.push(this.wall.shift());
     this.afterBack = false;
-    // 補花 (從莊家開始，一家補完換下一家)
+    // 開局流程 (每段都等前端動畫播完)：發牌 (每人 16 張) → 開門 (發一張門牌給莊家) → 補花 (發補牌給有花的玩家) → 換牌
+    // ms 為 0 (測試) 就不等待、也不廣播
+    const wait = (ms, fn) => {
+      if (!ms) return fn();
+      this.phase = 'flower';
+      this.turn = this.dealer;
+      this.setTimer(ms, fn);
+      this.broadcast();
+    };
     const order = [0, 1, 2, 3].map((k) => (this.dealer + k) % 4);
-    const next = (n) => {
-      if (n < 4) return this.flowerStep(order[n], () => next(n + 1), true);
-      for (const s of this.seats) s.drawn = null;
+    const finish = () => {
+      this.dealStage = null;
+      for (let i = 0; i < 4; i++) if (i !== this.dealer) this.seats[i].drawn = null;
       for (let i = 0; i < 4; i++) {
         this.habit(i, (s) => ({ k: 'start', no: this.handNo, dealer: i === this.dealer, seatWind: '東南西北'[(i - this.dealer + 4) % 4], roundWind: '東南西北'[this.round], hand: tileNames(s.hand), flowers: s.flowers.length }));
       }
       if (this.flowerWin()) return;
-      // 莊家先抽門牌 (第 17 張)，再決定是否換牌
+      this.swapsDone = 0;
+      this.enterSwapAsk();
+    };
+    const flowers = () => {
+      // 補花 (從莊家開始，一家補完換下一家)：全部一次補完，前端依序播放補牌動畫
+      const step = (n) => {
+        if (n < 4) return this.flowerStep(order[n], () => step(n + 1), true);
+        const most = Math.max(...this.seats.map((x) => x.flowers.length));
+        if (!most) return finish();
+        this.dealStage = 'flower';
+        wait(FLOWER_ANIM_MS ? FLOWER_ANIM_MS + 250 * (most - 1) : 0, finish);
+      };
+      step(0);
+    };
+    const door = () => {
+      // 開門：莊家先抽門牌 (第 17 張)
       this.kongDraw = false;
       this.afterBack = false;
       const d = this.seats[this.dealer];
       d.drawn = this.wall.shift();
       d.hand.push(d.drawn);
       this.sys(`莊家 ${d.name} 抽門牌`);
-      this.flowerStep(this.dealer, () => {
-        if (this.flowerWin()) return;
-        this.swapsDone = 0;
-        this.enterSwapAsk();
-      }, true);
+      this.dealStage = 'door';
+      wait(DOOR_ANIM_MS, flowers);
     };
-    next(0);
+    this.dealStage = 'deal';
+    wait(DEAL_ANIM_MS, door);
   }
 
   // ----- 換牌 (莊家決定是否換，最多 2 次) -----
@@ -759,10 +773,7 @@ class Room {
       }
       return;
     }
-    if (this.phase === 'seatPick') {
-      if (msg.type === 'seatpick') this.pickSeat(i, msg.slot);
-      return;
-    }
+    if (this.phase === 'seatPick') return; // 抓位由發牌機自動發牌，玩家不用操作
     if (this.phase === 'dice') {
       if (msg.type === 'roll') this.rollDice(i);
       return;
@@ -1332,15 +1343,7 @@ class Room {
       return;
     }
     if (this.phase === 'seatPick') {
-      for (let i = 0; i < 4; i++) {
-        if (!this.isAuto(i)) continue;
-        setTimeout(() => {
-          const sp = this.seatPick;
-          if (seq !== this.seq || this.phase !== 'seatPick' || sp.done || sp.owners.includes(i)) return;
-          const free = [0, 1, 2, 3].filter((k) => sp.owners[k] === null);
-          this.pickSeat(i, free[Math.floor(Math.random() * free.length)]);
-        }, BOT_DELAY * (1 + i));
-      }
+      // 抓位由 dealSeatStep 自動進行
     } else if (this.phase === 'dice') {
       const i = this.dice.thrower;
       if (!this.dice.values && this.isAuto(i)) setTimeout(() => { if (seq === this.seq) this.rollDice(i); }, BOT_DELAY);
@@ -1441,7 +1444,7 @@ class Room {
       scores: this.scores, dealer: this.dealer, streak: this.streak, round: this.round,
       phase: this.phase, turn: this.turn, wall: this.wall ? Math.max(0, this.wall.length - DEAD_WALL) : 0,
       dice: this.dice || null, breakInfo: this.breakInfo || null,
-      jiang: this.jiang,
+      jiang: this.jiang, dealStage: this.dealStage || null,
       // 未翻開的風牌不送給前端，避免偷看
       seatPick: this.phase === 'seatPick' ? {
         done: this.seatPick.done,
@@ -1467,7 +1470,7 @@ class Room {
     if (this.state === 'playing' && me) {
       const hand = me.hand.slice();
       let drawn = null;
-      if (me.drawn != null && this.phase === 'discard' && this.turn === i) {
+      if (me.drawn != null && ((this.phase === 'discard' && this.turn === i) || (this.dealStage === 'door' && this.dealer === i))) {
         hand.splice(hand.indexOf(me.drawn), 1);
         drawn = me.drawn;
       }

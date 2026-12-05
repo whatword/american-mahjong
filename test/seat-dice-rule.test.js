@@ -14,21 +14,30 @@ for (const v of [[1,1,3],[1,1,5],[1,3,3],[1,5,5],[1,3,5],[3,3,5],[3,5,5],[5,3,1]
 // 偶數骰：三顆全為偶數 (2/4/6)，非豹子、非順子
 for (const v of [[2,2,4],[2,2,6],[2,4,4],[2,6,6],[2,4,6],[4,4,6],[4,6,6],[6,4,2]]) ok(G.diceRule(v)?.kind==='allEven','偶數骰 '+v.join(''));
 for (const v of [[1,2,4],[2,2,3],[4,5,1],[1,2,5],[1,3,6],[2,3,5]]) ok(G.diceRule(v)===null,'無骰規 '+v.join(''));
-// 蓋牌選位
+// 蓋牌抓位 (發牌機發牌)
 const r=new Room('x');
 for(let i=0;i<4;i++)r.seats[i]={name:'ABCD'[i],bot:false,ws:{readyState:3,ctx:{seat:i}},hand:[],melds:[],flowers:[],discards:[]};
 r.state='lobby';r.startGame();
 const v0=r.view(0).seatPick;
 ok(v0.slots.every(x=>x.wind===null&&x.owner===null),'風牌一開始全部蓋著，前端看不到');
-r.handle(0,{type:'seatpick',slot:2});
+clearTimeout(r.timer);
+r.pickSeat(0,2);
 const v1=r.view(1).seatPick;
 ok(v1.slots[2].owner===0&&v1.slots[2].wind===r.seatPick.tiles[2]&&v1.slots.filter(x=>x.wind!==null).length===1,'翻開後所有人看到該張風牌，其餘仍蓋著');
-r.handle(0,{type:'seatpick',slot:1}); ok(r.seatPick.owners[1]===null,'同一人不能翻兩張');
-r.handle(1,{type:'seatpick',slot:2}); ok(r.seatPick.owners[2]===0,'已翻開的不能再選');
+r.pickSeat(0,1); ok(r.seatPick.owners[1]===null,'同一人不能翻兩張');
+r.pickSeat(1,2); ok(r.seatPick.owners[2]===0,'已翻開的不能再選');
 const eastPicker=[0,1,2,3];
-r.handle(1,{type:'seatpick',slot:0});r.handle(2,{type:'seatpick',slot:1});r.handle(3,{type:'seatpick',slot:3});
+r.pickSeat(1,0);r.pickSeat(2,1);r.pickSeat(3,3);r.applySeats();
 const expect=[0,1,2,3].map(w=>'ABCD'[r.seatPick.tiles.indexOf(w)===2?0:r.seatPick.tiles.indexOf(w)===0?1:r.seatPick.tiles.indexOf(w)===1?2:3]).join('');
 ok(r.seats.map(s=>s.name).join('')===expect,'依翻到的風排座：'+r.seats.map(s=>s.name).join(''));
+// 發牌機自動抓位：每步發一張給下一位玩家，四步後決定座位
+const ra=new Room('y');
+for(let i=0;i<4;i++)ra.seats[i]={name:'ABCD'[i],bot:false,ws:{readyState:3,ctx:{seat:i}},hand:[],melds:[],flowers:[],discards:[]};
+ra.state='lobby';ra.startGame();clearTimeout(ra.timer);
+ra.dealSeatStep();ra.dealSeatStep();
+ok(ra.seatPick.owners.filter(o=>o!==null).join()==='0,1'||ra.seatPick.owners.filter(o=>o!==null).length===2,'發牌機依序發給玩家：已發 2 張');
+ra.dealSeatStep();ra.dealSeatStep();clearTimeout(ra.timer);
+ok(ra.seatPick.done&&new Set(ra.seats.map(s=>s.name)).size===4,'四張發完自動決定座位');
 // 結算：底 50 / 每台 20，骰規
 clearTimeout(r.timer);
 const settle=(dice,tai,dealer,winner,from,selfDraw)=>{

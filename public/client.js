@@ -58,6 +58,10 @@ import('./tile3d.js')
   .catch((e) => console.warn('3D 牌面無法使用，改用平面牌面', e));
 // three.js 牌桌 (#center 的木框與絨布) 與飛牌動畫 (table3d.js)；載入失敗就沿用原本的平面牌桌。
 let flyer = null;
+let diceTable = null; // 牌桌上的 3D 骰子 (dice3d.js)
+const dealerShout = { text: null, until: 0 }; // 發牌機臨時喊的話 (牌局開始)
+const diceSeen = { idleHand: null, key: null, finished: null };
+let dealer = null; // 牌桌中央的發牌機 (dealer3d.js)：輪到誰就對準誰，發牌、摸牌時把牌彈出去
 let lastHandClick = null; // 最近一次點手牌的位置，打出時牌從這裡起飛
 const discardSeen = { hand: null, n: [] }; // 每家牌河已有幾張，增加一張就代表有人打牌
 const flyHold = {}; // k → 這個牌河最後一張還在空中，先藏起來
@@ -65,9 +69,20 @@ const claimSeen = { hand: null, melds: [], last: [], phase: null }; // 上一次
 import('./table3d.js')
   .then((m) => {
     m.createTable(document.getElementById('center'));
+    import('./dealer3d.js')
+      .then((f) => { dealer = f.createDealer(document.getElementById('center')); })
+      .catch((e) => console.warn('發牌機無法使用', e));
+    import('./dice3d.js')
+      .then((f) => { diceTable = f.createDiceTable(document.getElementById('center')); })
+      .catch((e) => console.warn('3D 骰子無法使用', e));
     flyer = m.createFlyer({ dir: TILE_DIR, front: 'front', back: 'back' });
   })
   .catch((e) => console.warn('3D 牌桌無法使用，改用平面牌桌', e));
+// 手牌區右上角的 3D 小鬧鐘 (clock3d.js)：顯示這一段的剩餘秒數；載入失敗就沿用文字倒數
+let clock = null;
+import('./clock3d.js')
+  .then((m) => { clock = m.createClock(document.getElementById('me')); clock.show(false); })
+  .catch((e) => console.warn('3D 鬧鐘無法使用，改用文字倒數', e));
 const noMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
 function flyDiscard(k, i, t) {
   if (!flyer || noMotion.matches || document.hidden) return;
@@ -130,6 +145,7 @@ function flyClaim(from, t, k, size) {
 }
 // 換牌：選好的牌飛到蓋牌區 (牌面翻成牌背)；取牌時蓋牌飛進取牌的人手裡
 const drawSeen = { hand: null, drawn: undefined, turn: null, phase: null, armed: false, flowers: [], kongs: [] }; // 上一次畫面的摸牌、各家手牌張數
+const seatPickSeen = { key: null, owners: null }; // 抓位：上一次畫面各張風牌的擁有者，有人新拿到就彈牌
 const swapSeen = { hand: null, cover: [], turn: null, phase: null, snap: [] };
 // find() 每幀重新找目的地元素 (畫面重畫時元素會被換掉)，找不到時用 fallback()；飛行中把目的地元素藏起來
 function flyToEl({ file, mode, from, find, fallback, delay = 0, ms = 480 }) {
@@ -150,7 +166,18 @@ function flyToEl({ file, mode, from, find, fallback, delay = 0, ms = 480 }) {
   const go = () => flyer.fly({ file, mode, from, to: target, ms, onLand: land }).catch((e) => { console.warn(e); land(); });
   // 起飛前目的地先藏起來，不然牌會先出現在終點
   target();
+  // 從小人手上丟出去：手先揮起來，舉到最高時牌才離手
+  if (from.fig && dealer) {
+    const th = dealer.throwTo(delay, target());
+    if (th) { from = th.from; delay = th.release; }
+  }
   if (delay) setTimeout(go, delay); else go();
+}
+// 發牌機彈牌的位置 (沒有發牌機就從牌桌中心)
+const mobScale = () => (innerWidth <= 600 || innerHeight <= 500 ? 0.6 : 1); // 手機上發牌機、飛出的牌縮小
+function dealerRect(h) {
+  const r = centerRect($('center'), h * mobScale());
+  return dealer ? { ...r, fig: true } : r;
 }
 function centerRect(el, h, dx = 0) {
   const b = el.getBoundingClientRect();
@@ -172,6 +199,17 @@ function morph(o, n) {
   o.onclick = n.onclick;
   patchChildren(o, [...n.childNodes]);
 }
+// 左右玩家的牌河長到碰到中央發牌機時，把最舊的牌從畫面上移除
+function trimPoolAtDealer(pool) {
+  const c = $('center').getBoundingClientRect();
+  const R = 60 * mobScale(), cx = c.left + c.width / 2, cy = c.top + c.height / 2;
+  const hit = () => [...pool.children].some((t) => {
+    const r = t.getBoundingClientRect();
+    return r.right > cx - R && r.left < cx + R && r.bottom > cy - R && r.top < cy + R;
+  });
+  while (pool.children.length > 1 && hit()) pool.firstElementChild.remove();
+}
+
 function patchChildren(parent, nodes) {
   const old = [...parent.childNodes];
   nodes.forEach((n, k) => {
@@ -679,24 +717,6 @@ function meldEl(m) {
   });
   return d;
 }
-// 牌桌角色前方蓋著的 3 張牌
-const coverKeys = {};
-function coverEl(i, pickable) {
-  const d = document.createElement('div');
-  d.className = 'cover';
-  const cov = S.seats[i].cover;
-  if (!cov) { delete coverKeys[i]; return d; }
-  // 蓋牌剛出現 (伺服器洗牌一次) → 播放洗牌動畫；開始取牌後不再播放
-  const key = `${S.handNo}-${S.swapLeft}`;
-  if (coverKeys[i] !== key) { coverKeys[i] = key; d.classList.add('shuffling'); }
-  cov.forEach((has, k) => {
-    const t = backEl((has ? '' : ' gone') + (pickable && has && i !== S.you ? ' pickable' : '') + (swapPicks[i] === k ? ' sel' : ''));
-    if (pickable && has && i !== S.you) t.onclick = () => { swapPicks[i] = swapPicks[i] === k ? undefined : k; renderGame(); };
-    d.appendChild(t);
-  });
-  return d;
-}
-
 function renderGame() {
   updateUnread();
   const isSpectator = !!S.spectating;
@@ -791,14 +811,20 @@ function renderGame() {
         else { tg.disabled = true; if (!s.auto) tg.style.display = 'none'; }
         nm.append(' ', tg);
       }
-      el.appendChild(nm);
       const sc = document.createElement('div');
+      sc.className = 'sc';
       sc.textContent = `💰 ${S.scores[i]}`;
-      el.appendChild(sc);
+      const nmrow = document.createElement('div');
+      nmrow.className = 'nmrow';
+      nmrow.appendChild(nm);
+      nmrow.appendChild(sc);
+      el.appendChild(nmrow);
       const hc = document.createElement('div');
       hc.className = 'hcount';
       hc.textContent = `🀫 ${s.handCount} 張`;
       el.appendChild(hc);
+      const sw = seatWindEl(i);
+      if (sw) el.appendChild(sw);
       const backs = document.createElement('div');
       backs.className = 'backs' + (S.phase === 'over' && s.hand ? ' revealed' : '');
       if (S.phase === 'over' && s.hand) s.hand.forEach((t) => backs.appendChild(tileEl(t, 'sm')));
@@ -811,27 +837,27 @@ function renderGame() {
       const ml = document.createElement('div');
       ml.className = 'melds';
       s.melds.forEach((m) => ml.appendChild(meldEl(m)));
-      el.appendChild(ml);
       const fl = document.createElement('div');
       fl.className = 'flw';
       s.flowers.forEach((t) => fl.appendChild(tileEl(t, 'sm')));
-      el.appendChild(fl);
+      const mf = document.createElement('div');
+      mf.className = 'mf';
+      mf.appendChild(ml);
+      mf.appendChild(fl);
+      el.appendChild(mf);
       patchChildren(seatEl, [...el.childNodes]);
     }
     // 牌河
     const pool = document.createElement('div');
-    // 換牌時蓋著的 3 張放在各家海底
-    // 只剩一張的那家已自動選好，不能取消
-    if (s.cover) pool.appendChild(coverEl(i, pickMode && i !== me && !forcedPicks.includes(i)));
+    // 換牌時蓋著的牌送進發牌機，不再擺在海底
     s.discards.forEach((t, n) => {
       const latest = S.last && !S.last.rob && S.phase === 'claim' && S.last.from === i && n === s.discards.length - 1;
       pool.appendChild(tileEl(t, 'sm' + (latest ? ' latest' : '')));
     });
-    const coverOld = $('pool' + k).querySelector('.cover');
-    const coverRects = coverOld ? [...coverOld.children].map((e) => e.getBoundingClientRect()) : [];
     const tailEl = $('pool' + k).lastElementChild;
-    const tailRect = tailEl && !tailEl.classList.contains('cover') ? tailEl.getBoundingClientRect() : null;
+    const tailRect = tailEl ? tailEl.getBoundingClientRect() : null;
     patchChildren($('pool' + k), [...pool.childNodes]);
+    if (k === 1 || k === 3) trimPoolAtDealer($('pool' + k));
     // 牌河多了一張：讓那張牌從手上 (或對家的位置) 飛過來
     if (discardSeen.hand !== S.handNo) { discardSeen.hand = S.handNo; discardSeen.n = []; }
     const prevN = discardSeen.n[i];
@@ -840,7 +866,7 @@ function renderGame() {
     const pc = swapSeen.cover[i];
     swapSeen.cover[i] = s.cover ? s.cover.slice() : s.cover;
     if (pc === null && s.cover) swapEv.appear.push({ i, k });
-    else if (Array.isArray(pc)) pc.forEach((had, n) => { if (had && !(s.cover && s.cover[n]) && coverRects[n] && coverRects[n].width) swapEv.gone.push({ i, k, rect: coverRects[n] }); });
+    else if (Array.isArray(pc)) pc.forEach((had, n) => { if (had && !(s.cover && s.cover[n])) swapEv.gone.push({ i, k }); });
     if (claimSeen.hand !== S.handNo) { claimSeen.hand = S.handNo; claimSeen.melds = []; claimSeen.last = []; }
     if (prevN !== undefined && s.discards.length === prevN - 1 && tailRect && claimSeen.last[i] != null) taken.push({ i, rect: tailRect, t: claimSeen.last[i] });
     claimSeen.last[i] = s.discards.length ? s.discards[s.discards.length - 1] : null;
@@ -860,92 +886,77 @@ function renderGame() {
     flyClaim(tk.rect, tk.t, (j - me + 4) % 4, tk.rect.height);
   }
   claimSeen.phase = S.phase;
-  // 換牌：蓋牌飛到蓋牌區
+  // 換牌：選好的牌飛進發牌機 (自己的牌邊飛邊翻成牌背)
   for (const ev of swapEv.appear) {
-    const cv = () => $('pool' + ev.k).querySelector('.cover');
     const h = 66;
+    const toMachine = () => centerRect($('center'), 18); // 越靠近發牌機牌越小，像被吸進去
     if (ev.i === me && !isSpectator) {
-      // 自己蓋的牌：從原本在手牌的位置飛出，邊飛邊翻成牌背
       const pool = swapSeen.snap.slice();
       (S.myCover || []).forEach((t, n) => {
         const at = pool.findIndex((x) => x.t === t);
         const src = at >= 0 ? pool.splice(at, 1)[0].rect : centerRect($('myHand'), h);
-        flyToEl({ file: tileFile(t), mode: 'flipDown', from: src, delay: n * 90, find: () => (cv() ? cv().children[n] : null), fallback: () => centerRect($('pool' + ev.k), h) });
+        flyToEl({ file: tileFile(t), mode: 'flipDown', from: src, delay: n * 90, find: () => null, fallback: toMachine });
       });
     } else {
       for (let n = 0; n < 3; n++) {
-        flyToEl({ file: null, mode: 'back', from: centerRect(ev.k === 0 ? $('myHand') : $('seat' + ev.k), h), delay: n * 90, find: () => (cv() ? cv().children[n] : null), fallback: () => centerRect($('pool' + ev.k), h) });
+        flyToEl({ file: null, mode: 'back', from: centerRect(ev.k === 0 ? $('myHand') : $('seat' + ev.k), h), delay: n * 90, find: () => null, fallback: toMachine });
       }
     }
   }
-  // 換牌：被取走的蓋牌飛進取牌的人手裡 (自己取的牌邊飛邊翻開)
+  // 換牌：發牌機把取走的牌發給取牌的人 (自己取的牌邊飛邊翻開)
   if (swapEv.gone.length && swapSeen.phase === 'swapPick' && swapSeen.turn != null) {
     const picker = swapSeen.turn;
     const toMe = picker === me;
     const kp = (picker - me + 4) % 4;
     const mine = toMe && !isSpectator ? (S.swapIn || []) : [];
+    const h = 66;
     swapEv.gone.forEach((g, n) => {
-      const h = g.rect.height;
+      const d = n * 220;
       if (mine[n] != null) {
-        flyToEl({ file: tileFile(mine[n]), mode: 'flipUp', from: g.rect, delay: n * 90, find: () => $('myHand').querySelectorAll('.tile.swapin')[n] || null, fallback: () => centerRect($('myHand'), h) });
+        flyToEl({ file: tileFile(mine[n]), mode: 'flipUp', from: dealerRect(h), ms: 720, delay: d, find: () => $('myHand').querySelectorAll('.tile.swapin')[n] || null, fallback: () => centerRect($('myHand'), h) });
       } else {
-        flyToEl({ file: null, mode: 'back', from: g.rect, delay: n * 90, find: () => null, fallback: () => centerRect(kp === 0 ? $('myHand') : $('seat' + kp), h) });
+        flyToEl({ file: null, mode: 'back', from: dealerRect(h), ms: 720, delay: d, find: () => null, fallback: () => centerRect(kp === 0 ? $('myHand') : $('seat' + kp), h) });
       }
     });
   }
+  // 換牌結束：發牌機喊「牌局開始」
+  if ((swapSeen.phase || '').startsWith('swap') && !S.phase.startsWith('swap')) {
+    dealerShout.text = '牌局開始';
+    dealerShout.until = Date.now() + 1800;
+    setTimeout(syncDealerSay, 1850);
+  }
   swapSeen.turn = S.turn;
   swapSeen.phase = S.phase;
-  // 中央資訊
+  syncDice3d();
+  // 抓位：發牌機把風牌彈到拿到的玩家座位
+  if (S.phase === 'seatPick' && S.seatPick) {
+    const key = `${S.handNo}-${S.jiang}`;
+    if (seatPickSeen.key !== key) { seatPickSeen.key = key; seatPickSeen.owners = null; }
+    S.seatPick.slots.forEach((slot, n) => {
+      const was = seatPickSeen.owners ? seatPickSeen.owners[n] : slot.owner;
+      if (slot.owner === null || was !== null) return;
+      const k = (slot.owner - me + 4) % 4;
+      flyToEl({ file: tileFile(27 + slot.wind), mode: 'flipUp', from: dealerRect(70), ms: 600, delay: 0, find: () => (k === 0 ? $('myMelds') : $('seat' + k)).querySelector('.seatwind .tile'), fallback: () => centerRect(k === 0 ? $('myHand') : $('seat' + k), 70) });
+    });
+    seatPickSeen.owners = S.seatPick.slots.map((x) => x.owner);
+  } else seatPickSeen.key = null;
+  syncDealerSay();
+  // 中央資訊框：所有提示都已移除 (改由發牌機氣泡、按鈕下方提示呈現)，只剩 3D 鬧鐘載入失敗時的文字倒數
   let info = '';
-  if (S.phase === 'lastDraw') {
-    info = (S.turn === me && !isSpectator)
-      ? '<div class="big">最後一張牌，你還沒聽牌</div><div>可以選擇不摸，直接流局</div>'
-      : `<div>等待 ${S.seats[S.turn].name} 決定是否摸最後一張牌</div>`;
-  } else if (S.phase === 'discard') {
-    info = (S.turn === me && !isSpectator)
-      ? '<div class="big">輪到你出牌</div>'
-      : (S.turn === me && isSpectator)
-        ? `<div class="big">輪到 ${S.seats[me].name} 出牌（當前視角）</div>`
-        : `<div>等待 ${S.seats[S.turn].name} 出牌</div>`;
-  } else if (S.phase === 'flower') {
-    info = `<div>${S.seats[S.turn].name} 補花中…</div>`;
-  } else if (S.phase === 'claim') {
-    info = `<div>${S.seats[S.last.from].name} ${S.last.rob ? '加槓' : '打出'} <b>${tileName(S.last.tile)}</b></div>` +
-      (S.last.rob ? '<div>可搶槓</div>' : '') +
-      (S.waiting && S.waiting.length ? '<div>等待其他玩家</div>' : '') +
-      (!isSpectator && S.seats[me] && S.seats[me].ting && !S.seats[me].yan && !S.seats[me].migi && S.last.from !== me ? '<div class="hint">聽牌中：不能吃／碰／槓，只能胡牌</div>' : '');
-  } else if (S.phase === 'dice' && S.dice) {
-    info = diceInfo();
-  } else if (S.phase === 'seatPick' && S.seatPick) {
-    info = '';
-  } else if (S.phase.startsWith('swap')) {
-    const left = `<div>還可換 ${S.swapLeft} 次</div>`;
-    const done = S.seats.filter((s) => s.confirmed).length;
-    if (S.phase === 'swapAsk') {
-      info = (S.dealer === me && !isSpectator)
-        ? `<div class="big">可選擇三張牌進行換牌</div>${left}`
-        : `<div>莊家 ${S.seats[S.dealer].name} 考慮換牌中</div>${left}`;
-    } else if (S.phase === 'swapSelect') {
-      info = `<div class="big">換牌：選 3 張蓋牌</div><div>已確定 ${done}/4 人</div>`;
-    } else {
-      info = pickMode
-        ? `<div class="big">輪到你取牌</div><div>從其他三家各取一張</div>`
-        : `<div>輪到 ${S.seats[S.turn].name} 取牌</div>`;
-    }
-  }
-  if (S.phase === 'migiAsk') {
-    info = S.migiAsk && !isSpectator
-      ? '<div class="big">換牌後你已聽牌</div><div>可以直接 MIGI</div>'
-      : `<div>等待 ${(S.waiting || []).map((p) => S.seats[p].name).join('、')} 決定是否 MIGI</div>`;
-  }
   info += `<div class="timer" id="timer"></div>`;
   $('info').innerHTML = info;
-  if (S.phase === 'seatPick' && S.seatPick) renderSeatPick($('info'));
+  $('info').classList.toggle('blank', !$('info').textContent.trim()); // 沒有文字就不顯示空框
+  // 輪到誰，發牌機就轉向誰
+  if (dealer && S.turn != null && (S.phase === 'discard' || S.phase === 'lastDraw' || S.phase === 'flower')) {
+    const k = (S.turn - me + 4) % 4;
+    dealer.aimAt((k === 0 ? $('myHand') : $('seat' + k)).getBoundingClientRect());
+  }
 
   // 我的牌
   const wind = WINDS[(me - S.dealer + 4) % 4];
   const myTurn = S.phase === 'discard' && S.turn === me && !isSpectator;
   const mm = document.createElement('div');
+  $('me').classList.toggle('turn', S.phase !== 'over' && S.turn === me);
   $('me').classList.toggle('migi-on', !!S.seats[me].migi);
   $('me').classList.toggle('ting-on', !!S.seats[me].yan);
   const viewingBadge = isSpectator ? '<span class="tag viewing-tag">當前視角</span>' : '';
@@ -984,6 +995,8 @@ function renderGame() {
     tg.onclick = () => send({ type: 'auto', on: !on });
     mm.querySelector('.myicons').appendChild(tg);
   }
+  const mySw = seatWindEl(me);
+  if (mySw) mm.appendChild(mySw);
   if (S.myTaken && S.myTaken.length) {
     const tk = document.createElement('span');
     tk.style.cssText = 'display:flex;gap:2px;margin-left:10px;align-items:center';
@@ -1121,15 +1134,38 @@ function renderGame() {
   }
   const kg = (j) => drawSeen.kongs[j] !== undefined && kongCount(j) > drawSeen.kongs[j];
   if (dealing && !noMotion.matches && !document.hidden) {
-    // 發牌：每家一張一張從牌桌中心飛過來；自己的牌飛到手牌的位置並翻開
-    handTiles().forEach((el, n) => {
-      flyToEl({ file: tileFile(+el.dataset.t), mode: 'flipUp', from: centerRect(center(), 70), ms: FLY_SLOW, delay: n * 60, find: () => handTiles()[n] || null, fallback: () => centerRect(handEl, 70) });
-    });
-    for (let k = 1; k < 4; k++) {
-      const c = Math.min(S.seats[rel(k)].handCount || 0, 16);
-      for (let n = 0; n < c; n++) {
-        flyToEl({ file: null, mode: 'back', from: centerRect(center(), 50), ms: FLY_SLOW, delay: n * 60 + k * 15, find: () => null, fallback: () => centerRect($('seat' + k), 50) });
+    // 發牌：發牌機一家一家轉過去，一張一張把牌彈出去；自己的牌飛到手牌的位置並翻開
+    const GAP = 50; // 每張牌的間隔 (ms)
+    const TURN = 360; // 轉向下一家的時間 (ms)
+    let base = 0;
+    // 從當前莊家開始，依座位順序一家一家發
+    for (let q = 0; q < 4; q++) {
+      const j = (S.dealer + q) % 4, k = (j - me + 4) % 4;
+      if (k === 0) {
+        const mine = handTiles().length;
+        handTiles().forEach((el, n) => {
+          flyToEl({ file: tileFile(+el.dataset.t), mode: 'flipUp', from: dealerRect(70), ms: FLY_SLOW, delay: base + n * GAP, find: () => handTiles()[n] || null, fallback: () => centerRect(handEl, 70) });
+        });
+        base += mine * GAP + TURN;
+      } else {
+        const c = Math.min(S.seats[j].handCount || 0, 16);
+        for (let n = 0; n < c; n++) {
+          flyToEl({ file: null, mode: 'back', from: dealerRect(50), ms: FLY_SLOW, delay: base + n * GAP, find: () => null, fallback: () => centerRect($('seat' + k), 50) });
+        }
+        base += c * GAP + TURN;
       }
+    }
+  }
+  // 開門：發牌機發一張門牌給莊家
+  if (S.dealStage === 'door' && drawSeen.doorHand !== S.handNo && drawSeen.hand === S.handNo && !dealing) {
+    drawSeen.doorHand = S.handNo;
+    const dk = (S.dealer - me + 4) % 4;
+    if (dk === 0 && S.drawn != null) {
+      flyToEl({ file: tileFile(S.drawn), mode: 'flipUp', from: dealerRect(70), ms: FLY_SLOW, delay: 300,
+        find: () => handEl.querySelector('.tile.drawn'),
+        fallback: () => { const b = handEl.getBoundingClientRect(); return { left: b.right - 60, top: b.top, width: 52, height: 70 }; } });
+    } else if (dk !== 0) {
+      flyToEl({ file: null, mode: 'back', from: dealerRect(50), ms: FLY_SLOW, delay: 300, find: () => null, fallback: () => centerRect($('seat' + dk), 50) });
     }
   }
   if (!dealing && drawSeen.hand === S.handNo && !drawSeen.armed) {
@@ -1142,14 +1178,14 @@ function renderGame() {
         const src = k === 0 ? (swapSeen.snap.find((x) => x.t === t) || {}).rect || centerRect(handEl, 70) : centerRect($('seat' + k), 50);
         const box = () => (k === 0 ? $('myMelds').lastElementChild : $('seat' + k).querySelector('.flw'));
         flyToEl({ file: tileFile(t), mode: 'front', from: src, ms: FLY_SLOW, delay: n * 250, find: () => (box() ? box().lastElementChild : null), fallback: () => centerRect(k === 0 ? $('myMelds') : $('seat' + k), 40) });
-        if (k !== 0) flyToEl({ file: null, mode: 'back', from: centerRect(center(), 50), ms: FLY_SLOW, delay: 700 + n * 250, find: () => null, fallback: () => centerRect($('seat' + k), 50) });
+        flyToEl({ file: null, mode: 'back', from: dealerRect(k === 0 ? 70 : 50), ms: FLY_SLOW, delay: 700 + n * 250, find: () => null, fallback: () => (k === 0 ? centerRect(handEl, 70) : centerRect($('seat' + k), 50)) });
       }
     }
     // 自己摸牌 (含補花、槓後補牌)：從牌桌中心翻開飛到摸牌位
     // 換牌結束後莊家直接帶著 17 張牌開始出牌，不是摸牌，不播
     const afterSwap = (drawSeen.phase || '').startsWith('swap');
-    if (!afterSwap && S.drawn != null && S.phase !== 'over' && ((drawSeen.drawn !== undefined && drawSeen.drawn == null) || kg(me))) {
-      flyToEl({ file: tileFile(S.drawn), mode: 'flipUp', from: centerRect(center(), 70), ms: FLY_SLOW, delay: kg(me) ? 600 : 0,
+    if (!afterSwap && S.dealStage !== 'door' && S.drawn != null && S.phase !== 'over' && ((drawSeen.drawn !== undefined && drawSeen.drawn == null) || kg(me))) {
+      flyToEl({ file: tileFile(S.drawn), mode: 'flipUp', from: dealerRect(70), ms: FLY_SLOW, delay: kg(me) ? 600 : 0,
         find: () => handEl.querySelector('.tile.drawn'),
         fallback: () => { const b = handEl.getBoundingClientRect(); return { left: b.right - 60, top: b.top, width: 52, height: 70 }; } });
     }
@@ -1158,7 +1194,7 @@ function renderGame() {
     if (!afterSwap && S.phase === 'discard' && S.turn !== me && !grew[S.turn] && drawSeen.phase != null &&
         (drawSeen.phase === 'claim' || (drawSeen.phase === 'discard' && drawSeen.turn !== S.turn)) || (S.phase !== 'over' && kt)) {
       const k = (S.turn - me + 4) % 4;
-      flyToEl({ file: null, mode: 'back', from: centerRect(center(), 50), ms: FLY_SLOW, delay: kt ? 600 : 0, find: () => null, fallback: () => centerRect($('seat' + k), 50) });
+      flyToEl({ file: null, mode: 'back', from: dealerRect(50), ms: FLY_SLOW, delay: kt ? 600 : 0, find: () => null, fallback: () => centerRect($('seat' + k), 50) });
     }
   }
   drawSeen.drawn = S.drawn;
@@ -1305,6 +1341,11 @@ function swapTip(box, row) {
 }
 // 先畫到暫存容器，內容沒變就保留舊按鈕，避免點擊途中按鈕被重建而失效
 function renderActions() {
+  // 聽牌／眼牌後的提示放在按鈕下方
+  const me = S.seats[S.you];
+  $('stateHint').textContent = S.spectating || !me || S.phase === 'over' || S.phase === 'seatPick' ? ''
+    : me.yan ? '眼牌中，只能摸打'
+    : '';
   const real = $('actions');
   actBox = document.createElement('div');
   renderActionsInto(actBox);
@@ -1318,21 +1359,8 @@ function renderActionsInto(box) {
     bar.className = 'spectator-bar';
     const lbl = document.createElement('span');
     lbl.className = 'spec-lbl';
-    lbl.textContent = S.spectating && !S.tingViewer ? '👀 觀看視角：' : '👀 眼牌／MIGI 中，可看他人手牌：';
+    lbl.textContent = S.spectating && !S.tingViewer ? '👀 觀看視角：點選玩家座位即可觀看手牌' : '👀 眼牌／MIGI 中：點選玩家座位即可觀看手牌';
     bar.appendChild(lbl);
-    for (let i = 0; i < 4; i++) {
-      const s = S.seats[i];
-      if (!s) continue;
-      const wind = WINDS[(i - S.dealer + 4) % 4];
-      const isCurrent = i === S.you;
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'spec-seat-btn' + (isCurrent ? ' active' : '');
-      b.textContent = `${wind}・${s.name}${i === S.dealer ? ' 莊' : ''}${isCurrent ? ' ✓' : ''}`;
-      b.title = isCurrent ? '目前正在觀看此角色' : `切換至 ${s.name} 視角`;
-      b.onclick = () => { if (!isCurrent) send({ type: 'switchView', seat: i }); };
-      bar.appendChild(b);
-    }
     box.appendChild(bar);
     return;
   }
@@ -1479,7 +1507,7 @@ function renderActionsInto(box) {
     }
     if (box.children.length === 1) {
       const tingTip = S.ting && S.ting.byDiscard ? '・▲ 打出就聽牌，點選看聽什麼' : '';
-      box.insertAdjacentHTML('beforeend', `<span class="hint">${yanChoice ? '支付一台為代價，可看對手手牌，自動摸打，不可過水（點兩下亮著的牌打出）' : inTing ? '聽牌中：點兩下亮著的牌打出，點「眼」進入眼牌，或點「聽」取消聽牌' : tingChoice ? '聽：點兩下亮著的牌打出' : '點兩下打出' + tingTip}</span>`);
+      box.insertAdjacentHTML('beforeend', `<span class="hint">${yanChoice ? '支付一台為代價，可看對手手牌，自動摸打，不可過水（點兩下亮著的牌打出）' : inTing ? '' : tingChoice ? '聽：點兩下亮著的牌打出' : '點兩下打出' + tingTip}</span>`);
     }
   } else if (S.phase === 'claim' && S.claim && !S.claim.resp) {
     const o = S.claim.opts;
@@ -1618,13 +1646,45 @@ function renderResult() {
   }
 }
 
+let clockDeadline = 0, clockTotal = 0;
+// 玩家思考太久：發牌機每 5 秒隨機吐槽一句，同一個讀秒內不重複
+const NAG_LINES = [
+  '你在幫牌辦退休嗎？', '我剛睡醒，現在換誰？', '好了沒？晚餐都涼了！', '牌太重？需要搬家公司嗎？',
+  '你在等牌長腳走出去嗎？', '別算牌了！去算命比較快！', '別在這思考人生！', '這局打完，孫子都上大學了！',
+  '你跟牌有血緣關係嗎？捨不得？', '慢慢想，反正等一下還是會放槍！', '根本沒聽牌，想那麼久幹嘛？', '快一點，青春都浪費了！',
+  '在逛百貨公司是不是？選多久？', '要過年了同學！打不打？', '看這麼久，寫考卷是不是？', '這張牌是你的傳家寶嗎？',
+  '你在等這張牌升值，還是等發霉？',
+];
+const nag = { key: null, last: 0, used: new Set() };
+function nagTick() {
+  const thinking = S.phase === 'discard' || S.phase === 'lastDraw' || S.phase === 'claim';
+  const key = thinking ? `${S.handNo}|${S.phase}|${S.turn}|${S.deadline}` : null;
+  if (key !== nag.key) {
+    nag.key = key; nag.last = Date.now(); nag.used = new Set();
+    if (dealerShout.nag) { dealerShout.text = null; dealerShout.until = 0; dealerShout.nag = false; syncDealerSay(); }
+  }
+  if (!key || Date.now() - nag.last < 5000) return;
+  nag.last = Date.now();
+  const left = NAG_LINES.filter((_, n) => !nag.used.has(n));
+  if (!left.length) return;
+  const line = left[Math.floor(Math.random() * left.length)];
+  nag.used.add(NAG_LINES.indexOf(line));
+  Object.assign(dealerShout, { text: line, until: Date.now() + 4000, nag: true });
+  syncDealerSay();
+  setTimeout(syncDealerSay, 4050);
+}
 function startTimer() {
   clearInterval(tick);
   const upd = () => {
     if (!S) { clearInterval(tick); return; }
     const left = Math.max(0, Math.ceil((S.deadline - Date.now()) / 1000));
+    const timed = S.phase === 'discard' || S.phase === 'lastDraw' || S.phase === 'claim' || S.phase === 'migiAsk' || S.phase === 'seatPick' || S.phase === 'dice' || S.phase.startsWith('swap');
+    if (S.deadline !== clockDeadline) { clockDeadline = S.deadline; clockTotal = left; }
+    clockTotal = Math.max(clockTotal, left);
+    if (clock) { clock.show(timed); if (timed) clock.set(left, clockTotal); }
     const t = $('timer');
-    if (t && (S.phase === 'discard' || S.phase === 'lastDraw' || S.phase === 'claim' || S.phase === 'migiAsk' || S.phase === 'seatPick' || S.phase === 'dice' || S.phase.startsWith('swap'))) t.textContent = `⏱ ${left}s` + (S.wall > 0 && S.phase !== 'seatPick' && S.phase !== 'dice' && !S.phase.startsWith('swap') ? ` ｜ 剩餘 ${S.wall} 張` : '');
+    if (t && timed && !clock) t.textContent = `⏱ ${left}s`;
+    nagTick();
     const nt = $('nextTimer');
     if (nt && S.result && S.result.nextAt) nt.textContent = `${Math.max(0, Math.ceil((S.result.nextAt - Date.now()) / 1000))} 秒後自動開始`;
   };
@@ -1650,108 +1710,98 @@ function showSpecJoin(name) {
 }
 
 const DICE_FACE = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
-// 每個點數正面朝向觀察者時，cube 需要的基礎旋轉角度
-const DICE_ROTATIONS = {
-  1: { x: 0,   y: 0   },
-  2: { x: 0,   y: -90 },
-  3: { x: -90, y: 0   },
-  4: { x: 90,  y: 0   },
-  5: { x: 0,   y: 90  },
-  6: { x: 0,   y: 180 },
-};
-// 累計旋轉圈數（每顆骰子各自記），確保每次擲骰都繼續往前轉
-const diceSpinCount = [0, 0, 0];
-let diceAnimKey = '';
-
-// 建立單顆 3D 骰子的 HTML 字串
-// sceneExtra: 加到 .die-scene 的額外 class（如 ' idle'）
-// cubeExtra:  加到 .die-cube 的額外 class（如 ' roll'）
-// cubeStyle:  .die-cube 的 inline style
-function dieCubeHtml(value, sceneExtra, cubeExtra, cubeStyle) {
-  const dots = {
-    1: '<span class="die-dot" style="grid-area:2/2"></span>',
-    2: '<span class="die-dot" style="grid-area:1/3"></span><span class="die-dot" style="grid-area:3/1"></span>',
-    3: '<span class="die-dot" style="grid-area:1/3"></span><span class="die-dot" style="grid-area:2/2"></span><span class="die-dot" style="grid-area:3/1"></span>',
-    4: '<span class="die-dot" style="grid-area:1/1"></span><span class="die-dot" style="grid-area:1/3"></span><span class="die-dot" style="grid-area:3/1"></span><span class="die-dot" style="grid-area:3/3"></span>',
-    5: '<span class="die-dot" style="grid-area:1/1"></span><span class="die-dot" style="grid-area:1/3"></span><span class="die-dot" style="grid-area:2/2"></span><span class="die-dot" style="grid-area:3/1"></span><span class="die-dot" style="grid-area:3/3"></span>',
-    6: '<span class="die-dot" style="grid-area:1/1"></span><span class="die-dot" style="grid-area:1/3"></span><span class="die-dot" style="grid-area:2/1"></span><span class="die-dot" style="grid-area:2/3"></span><span class="die-dot" style="grid-area:3/1"></span><span class="die-dot" style="grid-area:3/3"></span>',
-  };
-  const faces = [1, 2, 3, 4, 5, 6].map((f) =>
-    `<div class="die-face die-face-${f}">${dots[f]}</div>`
-  ).join('');
-  return `<div class="die-scene${sceneExtra}"><div class="die-clip"><div class="die-cube${cubeExtra}" style="${cubeStyle}">${faces}</div></div></div>`;
-}
-
-// 擲骰資訊：所有玩家都看得到骰子與結果
-function diceInfo() {
+// 牌桌上的 3D 骰子：發牌機把 3 顆骰子分別射向三位閒家，在牌桌上滾動後停下
+function syncDice3d() {
+  if (!diceTable) return;
+  if (S.phase !== 'dice' || !S.dice) { diceSeen.key = null; diceTable.clear(); return; }
   const d = S.dice;
-  const thrower = S.seats[d.thrower].name;
-  const title = d.stage === 'dealer' ? '擲骰決定起莊' : `莊家 ${thrower} 擲骰開門`;
-
-  if (!d.values) {
-    // 尚未擲出：顯示 idle 狀態的骰子（1 點朝前，半透明）
-    const idleCube = dieCubeHtml(1, ' idle', '', 'transform:rotateX(0deg) rotateY(0deg)');
-    return `<div>${title}</div><div>${thrower} 擲骰子中…</div><div class="dice">${idleCube.repeat(3)}</div>`;
-  }
-
-  const key = `${S.handNo}-${d.stage}-${d.rolledAt}`;
-  const isNew = key !== diceAnimKey && Date.now() - d.rolledAt < 1500;
-  if (isNew) diceAnimKey = key;
-
-  const diceHtml = d.values.map((v, idx) => {
-    const rot = DICE_ROTATIONS[v];
-    if (isNew) {
-      // 新結果：累計多轉幾圈再停到正確面
-      diceSpinCount[idx] += 3 + Math.floor(Math.random() * 2);
-    }
-    const extra = diceSpinCount[idx] * 360;
-    const fx = extra + rot.x;
-    const fy = extra + rot.y;
-    const style = `--fx:${fx}deg;--fy:${fy}deg;transform:rotateX(${fx}deg) rotateY(${fy}deg)`;
-    return dieCubeHtml(v, '', isNew ? ' roll' : '', style);
-  }).join('');
-
-  const target = S.seats[d.target].name;
-  const res = d.stage === 'dealer'
-    ? `由 <b>${target}</b> 起莊（東風）`
-    : `從 <b>${target}</b> 的牌牆第 ${d.total + 1} 墩開門`;
-  return `<div>${title}</div><div class="dice">${diceHtml}</div><div class="big">${d.total} 點</div><div>${res}</div>`;
-}
-
-// 每將開始：海底擺東南西北，點選一張決定座位
-function renderSeatPick(box) {
-  const sp = S.seatPick;
-  const mySlot = !S.spectating ? sp.slots.find((x) => x.owner === S.you) : null;
-  const mine = mySlot ? mySlot.wind : undefined;
-  box.innerHTML = `<div class="big">第 ${S.jiang} 將：選擇座位</div>` +
-    `<div>${sp.done ? '座位已決定，東家擲骰決定起莊…' : S.spectating ? '玩家正在選擇座位…' : mine !== undefined ? `你翻到「${WINDS[mine]}」，等待其他玩家…` : '風牌蓋著，點選一張翻開決定你的座位'}</div>`;
-  const row = document.createElement('div');
-  row.className = 'seatpick';
-  sp.slots.forEach((slot, k) => {
-    const cell = document.createElement('div');
-    cell.className = 'seatcell';
-    const owner = slot.owner;
-    let t;
-    if (slot.wind !== null) t = tileEl(27 + slot.wind, 'taken');
-    else {
-      t = document.createElement('div');
-      t.className = 'tile facedown' + (mine === undefined && !sp.done && !S.spectating ? ' pickable' : '');
-      if (mine === undefined && !sp.done && !S.spectating) t.onclick = () => send({ type: 'seatpick', slot: k });
-    }
-    cell.appendChild(t);
-    const nm = document.createElement('div');
-    nm.className = 'seatname';
-    nm.textContent = owner !== null ? S.seats[owner].name + (owner === S.you ? '（你）' : '') : '　';
-    cell.appendChild(nm);
-    row.appendChild(cell);
+  if (!d.values) { diceSeen.idleHand = S.handNo; diceSeen.key = null; diceTable.clear(); return; }
+  const key = `${S.handNo}-${d.rolledAt}`;
+  if (diceSeen.key === key) return;
+  diceSeen.key = key;
+  const box = $('center').getBoundingClientRect();
+  if (!box.width) return;
+  const animate = diceSeen.idleHand === S.handNo && !noMotion.matches && !document.hidden; // 中途連線進來就直接顯示結果
+  const dir = [[0, 1], [1, 0], [0, -1], [-1, 0]]; // 自己 (下)、下家 (右)、對家 (上)、上家 (左)
+  const rnd = (n) => (Math.random() * 2 - 1) * n;
+  const items = d.values.map((value, j) => {
+    const k = ((d.thrower + 1 + j) % 4 - S.you + 4) % 4; // 第 j 位閒家在畫面上的方向
+    const [dx, dy] = dir[k];
+    const along = 0.5 + Math.random() * 0.12; // 沿著朝向那位玩家的方向，離中心的距離 (佔半個牌桌的比例)
+    const to = {
+      x: box.width / 2 + dx * (box.width / 2) * along * 0.9 + (dx ? rnd(box.width * 0.04) : rnd(box.width * 0.18)),
+      y: box.height / 2 + dy * (box.height / 2) * along * 0.9 + (dy ? rnd(box.height * 0.04) : rnd(box.height * 0.18)),
+    };
+    return { value, to, from: { x: box.width / 2, y: box.height / 2 }, delay: 0, k };
   });
-  box.appendChild(row);
-  const t = document.createElement('div');
-  t.className = 'timer';
-  t.id = 'timer';
-  box.appendChild(t);
+  if (!animate) { diceSeen.finished = key; diceTable.show(items, false); return; }
+  setTimeout(() => { diceSeen.finished = key; syncDealerSay(); }, 2300); // 骰子停下來之後氣泡就收起來
+  // 發牌機一顆一顆轉向、射出：骰子從砲口飛出的時間，跟著發牌機的出手時間
+  items.forEach((it, j) => {
+    const to = { left: box.left + it.to.x - 20, top: box.top + it.to.y - 20, width: 40, height: 40 };
+    const th = dealer ? dealer.throwTo(j * 380, to) : null;
+    if (th) {
+      it.from = { x: th.from.left + th.from.width / 2 - box.left, y: th.from.top + th.from.height / 2 - box.top };
+      it.delay = th.release;
+    } else it.delay = j * 380;
+  });
+  diceTable.show(items, true);
 }
-
+// 每將開始：發牌機把東南西北各發一張給玩家，牌直接放在玩家的手牌區 (大家都看得到)，發到哪張就決定座位
+// 玩家 i 抓到的風牌 (抓位階段才有)；還沒發到就是 null
+function pickedWind(i) {
+  if (S.phase !== 'seatPick' || !S.seatPick) return null;
+  const slot = S.seatPick.slots.find((x) => x.owner === i);
+  return slot ? slot.wind : null;
+}
+function seatWindEl(i) {
+  const w = pickedWind(i);
+  if (w === null) return null;
+  const d = document.createElement('div');
+  d.className = 'seatwind';
+  d.appendChild(tileEl(27 + w, ''));
+  return d;
+}
+// 發牌機的說話氣泡：放在牌桌中央發牌機的上方，依階段喊話：抓位 → 莊家 XXX 擲骰 → 發牌 → 開門 → 補花 → 選三張換牌 → 牌局開始 (抓位完畢、擲骰結束時不顯示)
+function dealerSayText() {
+  if (!S) return null;
+  if (dealerShout.text && Date.now() < dealerShout.until && !S.phase.startsWith('swap')) return dealerShout.text;
+  if (S.phase === 'swapSelect') return '選三張換牌';
+  if (S.phase === 'seatPick' && S.seatPick) return S.seatPick.done ? null : '抓位';
+  if (S.phase === 'dice' && S.dice) {
+    const d = S.dice;
+    if (d.values && diceSeen.finished === `${S.handNo}-${d.rolledAt}`) return null;
+    return `莊家 ${S.seats[d.thrower].name} 擲骰`;
+  }
+  if (S.phase === 'flower' && S.dealStage) return { deal: '發牌', door: '開門', flower: '補花' }[S.dealStage] || null;
+  return null;
+}
+function syncDealerSay() {
+  const text = dealerSayText();
+  if (text === null) return hideDealerSay();
+  showDealerSay(text);
+}
+function showDealerSay(text) {
+  let el = $('dealerSay');
+  if (el && el.dataset.text !== text) { el.remove(); el = null; }
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'dealerSay';
+    el.dataset.text = text;
+    el.className = 'say say-dealer from0';
+    el.appendChild(Object.assign(document.createElement('span'), { className: 'say-name', textContent: '發牌機' }));
+    el.appendChild(Object.assign(document.createElement('div'), { className: 'say-line', textContent: text }));
+    $('sayLayer').appendChild(el);
+  }
+  const c = $('center').getBoundingClientRect();
+  if (!c.width) return;
+  el.style.left = Math.max(4, c.left + c.width / 2 - el.offsetWidth / 2) + 'px';
+  el.style.top = Math.max(4, c.top + c.height / 2 - el.offsetHeight - 52) + 'px';
+}
+function hideDealerSay() {
+  const el = $('dealerSay');
+  if (el) el.remove();
+}
 // ---------- 玩家說話 ----------
 // 伺服器在打牌、吃、碰、槓、胡時送來 say 事件，在該玩家旁邊跳出對話框 (電腦也一樣)
 const SAY_TEXT = { pong: '碰！', chi: '吃！', kong: '槓！', hu: '胡！', zimo: '自摸！', rob: '搶槓！', flower: '花！' };

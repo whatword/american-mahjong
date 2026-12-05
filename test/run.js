@@ -13,6 +13,10 @@ const files = fs.readdirSync(__dirname)
   .sort();
 
 process.env.FLOWER_MS = process.env.FLOWER_MS ?? '0'; // 測試不等補花動畫
+process.env.SEAT_LAND_MS = process.env.SEAT_LAND_MS ?? '0'; // 測試不等抓位、發牌動畫
+process.env.DEAL_ANIM_MS = process.env.DEAL_ANIM_MS ?? '0';
+process.env.DOOR_ANIM_MS = process.env.DOOR_ANIM_MS ?? '0';
+process.env.FLOWER_ANIM_MS = process.env.FLOWER_ANIM_MS ?? '0';
 const results = [];
 for (const f of files) {
   const t0 = Date.now();

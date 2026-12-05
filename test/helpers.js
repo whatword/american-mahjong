@@ -10,6 +10,10 @@ process.env.STATS_FILE = process.env.STATS_FILE || path.join(os.tmpdir(), `mj-st
 process.env.BOT_DELAY = process.env.BOT_DELAY || '100000';
 process.env.DICE_SHOW_MS = process.env.DICE_SHOW_MS || '0';
 process.env.SEAT_SHOW_MS = process.env.SEAT_SHOW_MS || '0';
+process.env.SEAT_LAND_MS = process.env.SEAT_LAND_MS || '0';
+process.env.DEAL_ANIM_MS = process.env.DEAL_ANIM_MS || '0';
+process.env.DOOR_ANIM_MS = process.env.DOOR_ANIM_MS || '0';
+process.env.FLOWER_ANIM_MS = process.env.FLOWER_ANIM_MS || '0';
 
 let failed = 0;
 function ok(cond, msg) {
