@@ -339,7 +339,7 @@ function renderHall() {
     const status = r.state === 'playing' ? '<span class="tag playing">遊戲中</span>' : '<span class="tag waiting">等待中</span>';
     const seats = r.players.map((n) => `<li>${n ? escapeHtml(n) : '<em>空位</em>'}</li>`).join('');
     const specText = r.spectators ? ` <span class="spec-count">(${r.spectators} 人觀戰)</span>` : '';
-    card.innerHTML = `<div class="rtitle">${escapeHtml(r.title)} ${status}</div><div class="rcount">${r.count} / 4 人${specText}</div><ul>${seats}</ul>`;
+    card.innerHTML = `<div class="rtitle">${escapeHtml(r.title)} <small>${r.variant === 'taiwan' ? '台麻' : '美麻'}</small> ${status}</div><div class="rcount">${r.count} / 4 人${specText}</div><ul>${seats}</ul>`;
     const b = document.createElement('button');
     if (r.mine) {
       b.textContent = '回到房間';
@@ -704,11 +704,18 @@ function renderLobby() {
     }
     box.appendChild(d);
   });
+  document.querySelectorAll('#variantBox .tab').forEach((b) => {
+    const on = b.dataset.variant === S.variant;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-checked', on);
+    b.disabled = !isHost && !on;
+  });
   const full = S.seats.every(Boolean);
   $('addBotBtn').disabled = !isHost || full;
   $('startBtn').disabled = !isHost || !full;
   $('startBtn').textContent = isHost ? '開始遊戲' : '等待房主開始';
 }
+document.querySelectorAll('#variantBox .tab').forEach((b) => { b.onclick = () => send({ type: 'setvariant', variant: b.dataset.variant }); });
 $('addBotBtn').onclick = () => send({ type: 'addbot' });
 $('startBtn').onclick = () => send({ type: 'start' });
 

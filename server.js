@@ -103,6 +103,7 @@ const tileNames = (a) => sortTiles(a).map(tileName);
 class Room {
   constructor(id) {
     this.id = id;
+    this.variant = 'american'; // american | taiwan (台灣麻將沒有換牌)
     this.seats = [null, null, null, null];
     this.spectators = new Map(); // ws -> { name, email, viewSeat }
     this.state = 'lobby'; // lobby | playing
@@ -400,6 +401,7 @@ class Room {
       }
       if (this.flowerWin()) return;
       this.swapsDone = 0;
+      if (this.variant === 'taiwan') { this.phase = 'swapAsk'; return this.finishSwap(); } // 台灣麻將沒有換牌
       this.enterSwapAsk();
     };
     const flowers = () => {
@@ -1495,7 +1497,7 @@ class Room {
     const me = this.seats[i];
     const over = this.phase === 'over';
     const v = {
-      type: 'state', room: this.id, title: this.title || `第 ${this.id} 桌`, you: i, state: this.state, host: this.host(),
+      type: 'state', room: this.id, title: this.title || `第 ${this.id} 桌`, variant: this.variant, you: i, state: this.state, host: this.host(),
       scores: this.scores, dealer: this.dealer, streak: this.streak, round: this.round,
       phase: this.phase, turn: this.turn, wall: this.wall ? Math.max(0, this.wall.length - DEAD_WALL) : 0,
       dice: this.dice || null, breakInfo: this.breakInfo || null,
@@ -1643,6 +1645,7 @@ function hallList(email) {
   return [...rooms.values()].map((r) => ({
     id: r.id,
     title: r.title || `第 ${r.id} 桌`,
+    variant: r.variant,
     state: r.state,
     count: r.seats.filter(Boolean).length,
     spectators: r.spectators ? r.spectators.size : 0,
@@ -1847,6 +1850,9 @@ wss.on('connection', (ws) => {
       }
       case 'addbot': if (seat === room.host()) room.addBot(); break;
       case 'removebot': if (seat === room.host()) room.removeSeat(Number(msg.seat)); break;
+      case 'setvariant':
+        if (seat === room.host() && room.state === 'lobby' && (msg.variant === 'american' || msg.variant === 'taiwan')) { room.variant = msg.variant; room.broadcast(); hallChanged(); }
+        break;
       case 'start': if (seat === room.host()) room.startGame(); break;
       case 'next': if (room.phase === 'over') room.confirmNext(seat); break;
       case 'seatpick': case 'roll': case 'swapstart': case 'skipswap': case 'migi': case 'skipmigi': case 'cover': case 'swappick': case 'discard': case 'yan': case 'cancelTing': case 'draw': case 'endhand': case 'hu': case 'angang': case 'jiagang': case 'pass': case 'pong': case 'kong': case 'chi':

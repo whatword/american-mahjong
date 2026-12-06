@@ -1,7 +1,7 @@
 {
   "name": "american-mahjong-online",
   "version": "1.0.0",
-  "description": "美國麻將 4 人連線 (Node.js)",
+  "description": "麻將 4 人連線 (Node.js)",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
