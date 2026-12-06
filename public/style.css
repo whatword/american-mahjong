@@ -3321,3 +3321,29 @@ canvas.fly3d {
 .seat .backs:not(.revealed) {
   display: none !important;
 }
+
+/* 發牌機外圍的剩餘牌數圓點：前期綠、中期黃、後期紅 */
+#wallRing {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+#wallRing i {
+  position: absolute;
+  left: -2.5px;
+  top: -2.5px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 4px currentColor;
+  transition: opacity 0.3s, transform 0.3s;
+}
+#wallRing i.off { opacity: 0; }
+#wallRing.early { color: #4cd964; }
+#wallRing.mid { color: #ffd60a; }
+#wallRing.late { color: #ff453a; }

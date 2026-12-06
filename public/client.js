@@ -961,6 +961,22 @@ function renderGame() {
   let info = '';
   info += `<div class="timer" id="timer"></div>`;
   $('info').innerHTML = info;
+  // 發牌機外圍一圈點點：一點一張剩餘牌，每少一張熄一點；前期綠、中期黃、後期紅
+  let ring = $('wallRing');
+  if (!ring) { ring = document.createElement('div'); ring.id = 'wallRing'; $('center').appendChild(ring); }
+  if (!(S.wall <= ring._total)) ring._total = S.wall; // 牌數變多 = 新的一局，重新計算總數
+  const total = ring._total || 0;
+  if (ring.children.length !== total) {
+    ring.textContent = '';
+    for (let n = 0; n < total; n++) {
+      const d = document.createElement('i');
+      d.style.transform = `rotate(${(360 * n) / total}deg) translateY(-65px)`;
+      ring.appendChild(d);
+    }
+  }
+  [...ring.children].forEach((d, n) => d.classList.toggle('off', n < total - S.wall));
+  ring.style.transform = `scale(${mobScale()})`; // 手機上和發牌機一起縮小
+  ring.className = S.wall > total * 2 / 3 ? 'early' : S.wall > total / 3 ? 'mid' : 'late';
   $('info').classList.toggle('blank', !$('info').textContent.trim()); // 沒有文字就不顯示空框
   // 輪到誰，發牌機就轉向誰
   if (dealer && S.turn != null && (S.phase === 'discard' || S.phase === 'lastDraw' || S.phase === 'flower')) {
