@@ -59,6 +59,7 @@ import('./tile3d.js')
 // three.js 牌桌 (#center 的木框與絨布) 與飛牌動畫 (table3d.js)；載入失敗就沿用原本的平面牌桌。
 let flyer = null;
 let diceTable = null; // 牌桌上的 3D 骰子 (dice3d.js)
+const pubSeen = { hand: null, me: null, n: 0 };
 const dealerShout = { text: null, until: 0 }; // 發牌機臨時喊的話 (牌局開始)
 const diceSeen = { idleHand: null, key: null, finished: null };
 let dealer = null; // 牌桌中央的發牌機 (dealer3d.js)：輪到誰就對準誰，發牌、摸牌時把牌彈出去
@@ -296,6 +297,7 @@ function connect(name, email) {
     else if (m.type === 'state') { S = m; render(); }
     else if (m.type === 'toast') toast(m.text);
     else if (m.type === 'say') showSay(m);
+    else if (m.type === 'dealerShout') { if (S) { Object.assign(dealerShout, { text: m.text, until: Date.now() + 2200, nag: false }); syncDealerSay(); setTimeout(syncDealerSay, 2250); } }
     else if (m.type === 'dealerNag') { if (S && ['discard', 'lastDraw', 'claim'].includes(S.phase)) showDealerNag(m.text); }
     else if (m.type === 'specJoin') showSpecJoin(m.name);
     else if (m.type === 'recommend') {
@@ -319,6 +321,7 @@ function connect(name, email) {
 if ($('name').value && EMAIL_RE.test($('email').value)) connect($('name').value.trim(), $('email').value.trim().toLowerCase());
 
 // ---------- 大廳 ----------
+const VARIANT_SHORT = { american: '美麻', taiwan: '台麻', texas: '德麻' };
 function renderHall() {
   show('hall');
   $('hallMe').textContent = `${me.name}（${me.email}）`;
@@ -339,7 +342,7 @@ function renderHall() {
     const status = r.state === 'playing' ? '<span class="tag playing">遊戲中</span>' : '<span class="tag waiting">等待中</span>';
     const seats = r.players.map((n) => `<li>${n ? escapeHtml(n) : '<em>空位</em>'}</li>`).join('');
     const specText = r.spectators ? ` <span class="spec-count">(${r.spectators} 人觀戰)</span>` : '';
-    card.innerHTML = `<div class="rtitle">${escapeHtml(r.title)} <small>${r.variant === 'taiwan' ? '台麻' : '美麻'}</small> ${status}</div><div class="rcount">${r.count} / 4 人${specText}</div><ul>${seats}</ul>`;
+    card.innerHTML = `<div class="rtitle">${escapeHtml(r.title)} <small>${VARIANT_SHORT[r.variant] || '美麻'}</small> ${status}</div><div class="rcount">${r.count} / 4 人${specText}</div><ul>${seats}</ul>`;
     const b = document.createElement('button');
     if (r.mine) {
       b.textContent = '回到房間';
@@ -726,6 +729,19 @@ function backEl(extra = '') {
   return e;
 }
 
+// 德麻公牌：左上角標「公」
+function pubMark(e, t) {
+  e.title = `公牌 ${tileName(t)}`;
+  e.appendChild(Object.assign(document.createElement('span'), { className: 'pub-mark', textContent: '公' }));
+  return e;
+}
+// 胡牌時的手牌：手牌加上實際用到的公牌 (沒用到的不顯示)，依牌面排序，公牌標「公」
+function hand_with_pub(hand, used, cls) {
+  const items = hand.map((t) => [t, false]);
+  (used || []).forEach((t) => items.push([t, true]));
+  items.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+  return items.map(([t, p]) => (p ? pubMark(tileEl(t, `${cls} pub`), t) : tileEl(t, cls)));
+}
 function meldEl(m) {
   const d = document.createElement('div');
   d.className = 'meld';
@@ -1153,16 +1169,28 @@ function renderGame() {
   const swapLeft = {};
   for (const t of S.swapIn || []) swapLeft[t] = (swapLeft[t] || 0) + 1;
   const swapped = (t) => (swapLeft[t] > 0 ? (swapLeft[t]--, ' swapin') : '');
-  (S.hand || []).forEach((t, k) => addTile(t, tingable(t) + locked + migiDim(t) + swapped(t) + (forbid.has(t) ? ' forbid' : ''), k));
+  // 德麻：公牌 (p = 1 暗掉、2 亮起) 直接排進手牌，左上角標「公」，不能點、不能打出
+  let realIdx = 0;
+  (S.handFull || (S.hand || []).map((t) => [t, 0, -1])).forEach(([t, p, pk]) => {
+    if (!p) { addTile(t, tingable(t) + locked + migiDim(t) + swapped(t) + (forbid.has(t) ? ' forbid' : ''), realIdx++); return; }
+    // 選聽／MIGI／眼牌時，公牌不能打，所以不亮起
+    const choosing = tingChoice || yanChoice || migiChoice === 'yes' || (inTing && myTurn);
+    const e = tileEl(t, 'pub ' + (p === 2 && !choosing ? 'lit' : 'dim'));
+    e.dataset.pk = pk;
+    e.title = `公牌 ${tileName(t)}${p === 2 ? '' : '（未使用）'}`;
+    e.appendChild(Object.assign(document.createElement('span'), { className: 'pub-mark', textContent: '公' }));
+    e.onclick = () => toast('公牌不能打，不能吃碰槓');
+    hand.appendChild(e);
+  });
   if (S.drawn != null) addTile(S.drawn, 'drawn' + tingable(S.drawn) + migiDim(S.drawn) + swapped(S.drawn), 'drawn');
   patchChildren(handEl, [...hand.childNodes]);
   const prevSnap = swapSeen.snap;
-  swapSeen.snap = [...handEl.querySelectorAll('.tile')].map((e) => ({ t: +e.dataset.t, rect: e.getBoundingClientRect() }));
+  swapSeen.snap = [...handEl.querySelectorAll('.tile:not(.pub)')].map((e) => ({ t: +e.dataset.t, rect: e.getBoundingClientRect() }));
   // ---- 發牌、摸牌、補花、槓後補牌：畫面都畫好之後才找目的地 ----
   const FLY_SLOW = 720; // 這幾種飛牌慢一點，才看得清楚
   const FLY_FAST = 480; // 開門、開局補花：節奏快一點
   const center = () => $('center');
-  const handTiles = () => [...handEl.querySelectorAll('.tile')];
+  const handTiles = () => [...handEl.querySelectorAll('.tile:not(.pub)')];
   const handNow = handTiles().length;
   const kongCount = (j) => S.seats[j].melds.filter((m) => m.tiles.length === 4).length;
   let dealing = false;
@@ -1200,6 +1228,23 @@ function renderGame() {
       }
     }
   }
+  // 德麻發公牌：發牌機從莊家開始，依序把每一張公牌發給每個人 (重新連線時不播)
+  const pubN = S.pub ? S.pub.tiles.length : 0;
+  if (pubSeen.hand !== S.handNo || pubSeen.me !== me) Object.assign(pubSeen, { hand: S.handNo, me, n: pubN });
+  else if (pubN > pubSeen.n) {
+    // 從莊家開始，一位玩家發完他的公牌 (第 1 巡 3 張) 再換下一位
+    const cnt = pubN - pubSeen.n;
+    for (let q = 0; q < 4; q++) {
+      const k = ((S.dealer + q) % 4 - me + 4) % 4;
+      for (let p = pubSeen.n; p < pubN; p++) {
+        const t = S.pub.tiles[p];
+        flyToEl({ file: tileFile(t), mode: 'flipUp', from: dealerRect(70), ms: FLY_FAST, delay: (q * cnt + (p - pubSeen.n)) * 160, collapse: k === 0, // 同換牌：手牌先合起來，公牌飛到才展開
+          find: k === 0 ? () => handEl.querySelector(`.tile.pub[data-pk="${p}"]`) : () => null,
+          fallback: () => centerRect(k === 0 ? handEl : $('seat' + k), k === 0 ? 70 : 50) });
+      }
+    }
+    pubSeen.n = pubN;
+  } else pubSeen.n = pubN;
   // 開門：發牌機發一張門牌給莊家
   if (S.dealStage === 'door' && drawSeen.doorHand !== S.handNo && drawSeen.hand === S.handNo && !dealing) {
     drawSeen.doorHand = S.handNo;
@@ -1272,7 +1317,6 @@ function renderGame() {
   renderResult();
   startTimer();
 }
-
 // 聽牌提示：聽哪些牌、各剩幾張 (只扣掉自己看得到的牌)
 let tingOpen = false;
 let eyeOn = false; // 眼睛提示，預設關閉
@@ -1690,7 +1734,7 @@ function renderResult() {
     h += '<div class="row" style="margin:10px 0">';
     const hand = S.seats[r.winner].hand || [];
     const tmp = document.createElement('div');
-    hand.forEach((t) => tmp.appendChild(tileEl(t, 'sm')));
+    hand_with_pub(hand, r.special ? null : r.pubUsed, 'sm').forEach((e) => tmp.appendChild(e));
     S.seats[r.winner].melds.forEach((mm) => tmp.appendChild(meldEl(mm)));
     if (!r.selfDraw && r.tile != null) tmp.appendChild(tileEl(r.tile, 'sm latest'));
     if (r.special) S.seats[r.winner].flowers.forEach((t) => tmp.appendChild(tileEl(t, 'sm')));
@@ -1956,7 +2000,7 @@ function showZimoFx(m) {
   row.className = 'fx-hand';
   let n = 0;
   const add = (node) => { node.style.setProperty('--i', n++); node.classList.add('fx-in'); row.appendChild(node); };
-  fx.hand.forEach((t) => add(tileEl(t, 'sm')));
+  hand_with_pub(fx.hand, fx.pubUsed, 'sm').forEach(add);
   fx.melds.forEach((mm) => add(meldEl(mm)));
   if (fx.drawn != null) add(tileEl(fx.drawn, 'sm latest fx-drawn'));
   box.appendChild(row);

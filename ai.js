@@ -53,7 +53,20 @@ function pairsShanten(c) {
   return 8 - Math.min(pairs, 8) - (tri > 0 ? 1 : 0);
 }
 
+// 德麻：目前已翻開的公牌 (由下方的包裝函式依 room 設定)。向聽數取「公牌任選 3 張」中最好的
+let PUB = null;
+const waitsX = (hand, mc) => G.waitsPub(hand, mc, PUB);
+const canWinX = (hand, mc) => G.canWinPub(hand, mc, PUB);
+
 function handShanten(hand, meldCount) {
+  if (PUB && PUB.length >= 3) {
+    let best = Infinity;
+    for (const combo of G.pubCombos(PUB)) best = Math.min(best, plainShanten(hand.concat(combo), meldCount));
+    return best;
+  }
+  return plainShanten(hand, meldCount);
+}
+function plainShanten(hand, meldCount) {
   const c = G.counts(hand);
   const need = 5 - meldCount;
   let s = shanten(c, need);
@@ -66,6 +79,7 @@ function unseenCounts(room, seat) {
   const u = new Array(34).fill(4);
   const see = (t) => { if (t != null && t < 34) u[t]--; };
   room.seats[seat].hand.forEach(see);
+  if (room.pubOpen) (room.pubOpen() || []).forEach(see); // 已翻開的公牌大家都看得到
   for (let p = 0; p < 4; p++) {
     const s = room.seats[p];
     s.discards.forEach(see);
@@ -214,7 +228,7 @@ function opponentWaits(room, seat) {
   for (let p = 0; p < 4; p++) {
     const o = room.seats[p];
     if (p === seat || !o || !o.hand || o.hand.length % 3 !== 1 || o.hand.some(G.isFlower)) continue;
-    const w = G.waits(o.hand, o.melds.length);
+    const w = waitsX(o.hand, o.melds.length);
     if (w.length) res[p] = w;
   }
   return res;
@@ -228,11 +242,11 @@ function liveCounts(room) {
 // 台數：hand 不含胡的那張 w
 function winTai(room, seat, hand, melds, w, selfDraw) {
   const s = room.seats[seat];
-  const r = G.evaluate({
+  const r = G.evaluatePub({
     hand: [...hand, w], melds, flowers: s.flowers,
     seatWind: (seat - room.dealer + 4) % 4, roundWind: room.round,
     selfDraw, winTile: w, kongDraw: false, haidi: false, migi: s.migi, yan: s.yan,
-  });
+  }, PUB);
   return r ? r.tai : 0;
 }
 // 還沒聽牌時的台數潛力 (粗估)：清一色／混一色、三元牌／風牌的刻子或對子、門清
@@ -264,7 +278,7 @@ const TAI_W = 10; // 聽牌時每張胡牌 × 台數 × TAI_W；沒聽牌時潛�
 function taiBonus(room, seat, hand, melds, sh, live) {
   if (sh === 0) {
     let sum = 0;
-    for (const w of G.waits(hand, melds.length)) {
+    for (const w of waitsX(hand, melds.length)) {
       if (!live[w]) continue;
       const tai = (winTai(room, seat, hand, melds, w, false) + winTai(room, seat, hand, melds, w, true)) / 2;
       sum += live[w] * tai * TAI_W;
@@ -435,7 +449,7 @@ function recommendClaim(room, seat, o, tile) {
     if (y != null) {
       const rest = s.hand.slice();
       for (let k = 0; k < 3; k++) rest.splice(rest.indexOf(tile), 1);
-      if (G.canWin([...rest, y], mc + 1)) best = { type: 'kong', score: Infinity };
+      if (canWinX([...rest, y], mc + 1)) best = { type: 'kong', score: Infinity };
       else if (!menqing) consider({ type: 'kong' }, [tile, tile, tile], { type: 'kong', tiles: [tile, tile, tile, tile] }, y);
     }
   }
@@ -640,4 +654,14 @@ function reviewDiscard(room, seat, tile, candidates) {
   };
 }
 
-module.exports = { recommendSwap, recommendClaim, predictClaim, predictDraws, chooseDiscardOmni, adviseTiles, reviewDiscard, decideSwap, threatOf, dangerFor, passedBy, shanten, handShanten, unseenCounts, chooseDiscard, chooseWorst, decideClaim, decideKong, currentState };
+const api = { potentialTai, recommendSwap, recommendClaim, predictClaim, predictDraws, chooseDiscardOmni, adviseTiles, reviewDiscard, decideSwap, threatOf, dangerFor, passedBy, shanten, handShanten, unseenCounts, chooseDiscard, chooseWorst, decideClaim, decideKong, currentState };
+
+// 對外函式的第一個參數是 room：呼叫期間把該房已翻開的公牌設成 PUB (德麻)，內部的向聽、聽牌、算台才會一起算進去
+const wrap = (fn) => (room, ...args) => {
+  const prev = PUB;
+  PUB = room && room.pubOpen ? room.pubOpen() : null;
+  try { return fn(room, ...args); } finally { PUB = prev; }
+};
+const out = {};
+for (const [k, fn] of Object.entries(api)) out[k] = k === 'shanten' || k === 'handShanten' ? fn : wrap(fn);
+module.exports = out;

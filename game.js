@@ -112,6 +112,45 @@ function waits(hand, meldCount) {
   return res;
 }
 
+// ---------- 德州麻將：公牌 ----------
+// pub = 已翻開的公牌 (3~5 張)。可從中任選 3 張，當作手牌的一部分 (等同暗搭) 湊牌型
+function pubCombos(pub) {
+  const res = [], seen = new Set();
+  if (!pub) return res;
+  for (let a = 0; a < pub.length; a++) for (let b = a + 1; b < pub.length; b++) for (let c = b + 1; c < pub.length; c++) {
+    const combo = [pub[a], pub[b], pub[c]].sort((x, y) => x - y);
+    const k = combo.join();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    res.push(combo);
+  }
+  return res;
+}
+const hasPub = (pub) => !!pub && pub.length >= 3;
+
+function waitsPub(hand, meldCount, pub) {
+  if (!hasPub(pub)) return waits(hand, meldCount);
+  const set = new Set();
+  for (const combo of pubCombos(pub)) for (const t of waits(hand.concat(combo), meldCount)) set.add(t);
+  return [...set].sort((a, b) => a - b);
+}
+
+function canWinPub(hand, meldCount, pub) {
+  if (!hasPub(pub)) return canWin(hand, meldCount);
+  return pubCombos(pub).some((combo) => canWin(hand.concat(combo), meldCount));
+}
+
+// 德麻算台：每種公牌選法都算，取台數最高的。回傳的 r.pub 是用到的那 3 張公牌
+function evaluatePub(ctx, pub) {
+  if (!hasPub(pub)) return evaluate(ctx);
+  let best = null;
+  for (const combo of pubCombos(pub)) {
+    const r = evaluate({ ...ctx, hand: ctx.hand.concat(combo), pubAll: pub, pubUsed: combo });
+    if (r && (!best || r.tai > best.tai)) best = { ...r, pub: combo };
+  }
+  return best;
+}
+
 const MIGI_TAI = 8;
 
 // 計算台數。ctx:
@@ -119,7 +158,7 @@ const MIGI_TAI = 8;
 // selfDraw, winTile, kongDraw, haidi
 // 回傳 {tai, items:[{name,tai}]} 或 null (不能胡)；莊家/連莊台由結算時另外加計
 function evaluate(ctx) {
-  const { hand, melds, flowers, seatWind, roundWind, selfDraw, winTile, kongDraw, haidi, migi, yan, robKong } = ctx;
+  const { hand, melds, flowers, seatWind, roundWind, selfDraw, winTile, kongDraw, haidi, migi, yan, robKong, pubAll, pubUsed } = ctx;
   const decomps = winDecomps(hand, melds.length);
   const candidates = [];
 
@@ -144,7 +183,11 @@ function evaluate(ctx) {
   if (!(melds.length === 5 && open.length === 5)) {
     const before = hand.slice();
     before.splice(before.indexOf(winTile), 1);
-    const w = waits(before, melds.length);
+    let w;
+    if (pubUsed) { // 德麻：hand 已含公牌，聽牌要用「不含公牌」的手牌和全部已翻開的公牌重算
+      for (const t of pubUsed) before.splice(before.indexOf(t), 1);
+      w = waitsPub(before, melds.length, pubAll);
+    } else w = waits(before, melds.length);
     lone = w.length === 1 && w[0] === winTile;
   }
   if (lone) add(base, '獨聽', 1);
@@ -291,4 +334,4 @@ function diceRule(values) {
   return null;
 }
 
-module.exports = { diceRule, MIGI_TAI, waits, TILE_NAMES, isFlower, isHonor, suitOf, shuffle, newWall, counts, canWin, winDecomps, evaluate };
+module.exports = { pubCombos, waitsPub, canWinPub, evaluatePub, diceRule, MIGI_TAI, waits, TILE_NAMES, isFlower, isHonor, suitOf, shuffle, newWall, counts, canWin, winDecomps, evaluate };

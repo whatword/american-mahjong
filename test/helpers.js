@@ -14,6 +14,8 @@ process.env.SEAT_LAND_MS = process.env.SEAT_LAND_MS || '0';
 process.env.DEAL_ANIM_MS = process.env.DEAL_ANIM_MS || '0';
 process.env.DOOR_ANIM_MS = process.env.DOOR_ANIM_MS || '0';
 process.env.FLOWER_ANIM_MS = process.env.FLOWER_ANIM_MS || '0';
+process.env.PUB_PAUSE_MS = process.env.PUB_PAUSE_MS || '0';
+process.env.PUB_FIRST_PAUSE_MS = process.env.PUB_FIRST_PAUSE_MS || '0';
 
 let failed = 0;
 function ok(cond, msg) {
