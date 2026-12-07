@@ -362,6 +362,7 @@ function renderHall() {
   const rooms = hall.rooms.filter((r) => r.variant === hallVariant);
   $('hallCount').textContent = `${rooms.length} / ${hall.max}`;
   const vb = (hall.variantBoards || {})[hallVariant] || { board: [], taiBoard: [] };
+  if (pageVariant !== hallVariant) { pageVariant = hallVariant; boardPage = 0; taiPage = 0; }
   renderBoard(vb.board);
   renderMe(hall.board || [], hall.achievements || []); // 個人化頁面：所有麻將加總
   renderTaiBoard(vb.taiBoard);
@@ -413,8 +414,9 @@ const pctText = (r) => (r == null ? '—' : (r * 100).toFixed(1) + '%');
 // 真人顯示「暱稱(email)」，暱稱為該 email 最新登入時的暱稱
 const who = (p) => `${p.bot ? '🤖 ' : ''}${escapeHtml(p.name)}${p.email ? `<span class="em">(${escapeHtml(p.email)})</span>` : ''}${p.you ? '（你）' : ''}`;
 
-function renderPodium(podium, list, bodyHtml, onSelect, emptyText) {
+function renderPodium(podium, list, bodyHtml, onSelect, emptyText, hide) {
   podium.innerHTML = '';
+  if (hide) return;
   if (!list.length) {
     podium.innerHTML = `<p class="hint">${emptyText}</p>`;
     return;
@@ -435,17 +437,45 @@ function renderPodium(podium, list, bodyHtml, onSelect, emptyText) {
   }
 }
 
+// 分頁：每頁 15 筆；第 1 頁前三名用頒獎台，其餘（含後續頁）用列表，名次為全榜名次
+const PAGE_SIZE = 15;
+let pageVariant = null, boardPage = 0, taiPage = 0;
+function renderPager(box, total, page, onGo) {
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  box.innerHTML = '';
+  if (pages <= 1) return;
+  const btn = (label, to, disabled) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'ghost';
+    b.textContent = label;
+    b.disabled = disabled;
+    b.onclick = () => onGo(to);
+    box.appendChild(b);
+  };
+  btn('‹ 上一頁', page - 1, page === 0);
+  const t = document.createElement('span');
+  t.className = 'pageinfo';
+  t.textContent = `第 ${page + 1} / ${pages} 頁（共 ${total} 筆）`;
+  box.appendChild(t);
+  btn('下一頁 ›', page + 1, page >= pages - 1);
+}
 function renderBoard(list) {
   const rest = $('rankList');
   rest.innerHTML = '';
+  boardPage = Math.min(boardPage, Math.max(0, Math.ceil(list.length / PAGE_SIZE) - 1));
+  const start = boardPage * PAGE_SIZE;
   renderPodium(
     $('podium'),
     list,
     (p) => `<div class="pmoney ${p.money >= 0 ? 'pos' : 'neg'}">${money(p.money)}</div>${split(p)}`,
     showStats,
     '還沒有任何戰績，打完一局後就會出現。',
+    boardPage > 0,
   );
-  list.slice(3).forEach((p, k) => {
+  renderPager($('rankPager'), list.length, boardPage, (pg) => { boardPage = pg; renderBoard(list); });
+  list.slice(boardPage === 0 ? 3 : start, start + PAGE_SIZE).forEach((p, i) => {
+    const k = (boardPage === 0 ? 3 : start) + i - 3;
     const row = document.createElement('div');
     row.className = 'rankrow' + (p.you ? ' you' : '');
     row.innerHTML = `<span class="rk">${k + 4}</span><span class="nm">${who(p)}</span><span class="rmoney"><b class="${p.money >= 0 ? 'pos' : 'neg'}">${money(p.money)}</b>${split(p)}</span>`;
@@ -593,14 +623,19 @@ $('tabCol').onclick = () => setProfileTab('col');
 function renderTaiBoard(list) {
   const box = $('taiList');
   box.innerHTML = '';
+  taiPage = Math.min(taiPage, Math.max(0, Math.ceil(list.length / PAGE_SIZE) - 1));
+  const start = taiPage * PAGE_SIZE;
   renderPodium(
     $('taiPodium'),
     list,
     (p) => `<div class="pmoney ptai">${p.maxTai} 台</div>`,
     showTaiStats,
-    '還沒有紀錄，胡牌後就會出現。',
+    '還沒有 15 台以上的紀錄，胡牌後就會出現。',
+    taiPage > 0,
   );
-  list.slice(3).forEach((p, k) => {
+  renderPager($('taiPager'), list.length, taiPage, (pg) => { taiPage = pg; renderTaiBoard(list); });
+  list.slice(taiPage === 0 ? 3 : start, start + PAGE_SIZE).forEach((p, i) => {
+    const k = (taiPage === 0 ? 3 : start) + i - 3;
     const row = document.createElement('div');
     row.className = 'tairow' + (p.you ? ' you' : '');
     row.innerHTML =

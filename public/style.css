@@ -3463,3 +3463,9 @@ button.roomadd:hover {
     padding: 4px 10px 12px;
   }
 }
+
+/* ---------- 榜單分頁 ---------- */
+.pager { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 10px 0; }
+.pager:empty { display: none; }
+.pager .pageinfo { font-size: 13px; opacity: 0.8; }
+.pager button:disabled { opacity: 0.4; cursor: default; }

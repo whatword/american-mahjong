@@ -186,7 +186,8 @@ function board(myEmail, variant) {
   return list;
 }
 
-// 台數排行榜：所有單局胡牌紀錄依台數降冪取前 10（同一玩家可重複上榜），每筆含牌型細節
+// 台數排行榜：所有 >= MIN_TAI 台的單局胡牌紀錄依台數降冪（同一玩家可重複上榜），每筆含牌型細節；分頁由前端處理
+const MIN_TAI = 15;
 function taiLeaderboard(myEmail, variant) {
   const db = variant ? (vdb[variant] || {}) : allDb();
   const list = [];
@@ -195,7 +196,7 @@ function taiLeaderboard(myEmail, variant) {
       ? e.taiRecords
       : ((e.maxTai || 0) > 0 ? [{ tai: e.maxTai, items: e.maxTaiItems || [] }] : []);
     for (const r of records) {
-      if (!((r.tai || 0) > 0)) continue;
+      if (!((r.tai || 0) >= MIN_TAI)) continue;
       list.push({
         you: key === 'u:' + myEmail,
         name: e.name,
@@ -207,8 +208,7 @@ function taiLeaderboard(myEmail, variant) {
     }
   }
   return list
-    .sort((a, b) => b.maxTai - a.maxTai || a.name.localeCompare(b.name))
-    .slice(0, 10);
+    .sort((a, b) => b.maxTai - a.maxTai || a.name.localeCompare(b.name));
 }
 
 // 登入時更新暱稱：計分板以該 email 最新登入的暱稱顯示 (還沒有戰績就不建立)
@@ -220,4 +220,4 @@ function rename(email, name) {
 function reset() { db = {}; vdb = Object.fromEntries(VARIANTS.map((v) => [v, {}])); }
 
 load();
-module.exports = { VARIANTS, ACHIEVEMENTS, recordHand, board, taiLeaderboard, rename, flush, reset, FILE };
+module.exports = { MIN_TAI, VARIANTS, ACHIEVEMENTS, recordHand, board, taiLeaderboard, rename, flush, reset, FILE };

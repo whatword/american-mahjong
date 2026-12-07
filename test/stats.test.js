@@ -9,15 +9,15 @@ const Stats = require('../stats.js');
 const A = { name: '阿明', token: 'a@x.com' }, B = { name: '小華', token: 'b@x.com' }, C = { name: 'Claude', bot: true }, G = { name: 'Gemini', bot: true };
 const seats = [A, B, C, G];
 // 1. 阿明 自摸：三家各付 (小華 -100, Claude -100, Gemini -150)
-Stats.recordHand(seats, { draw: false, winner: 0, from: -1, selfDraw: true, tai: 5, items: [{ name: '自摸', tai: 1 }, { name: '混一色', tai: 4 }], delta: [350, -100, -100, -150] });
+Stats.recordHand(seats, { draw: false, winner: 0, from: -1, selfDraw: true, tai: 15, items: [{ name: '自摸', tai: 1 }, { name: '混一色', tai: 14 }], delta: [350, -100, -100, -150] });
 // 2. Claude 胡 小華 放槍
-Stats.recordHand(seats, { draw: false, winner: 2, from: 1, selfDraw: false, tai: 3, items: [{ name: '門清', tai: 1 }, { name: '平胡', tai: 2 }], delta: [0, -130, 130, 0] });
+Stats.recordHand(seats, { draw: false, winner: 2, from: 1, selfDraw: false, tai: 16, items: [{ name: '門清', tai: 1 }, { name: '平胡', tai: 15 }], delta: [0, -130, 130, 0] });
 // 3. 流局
 Stats.recordHand(seats, { draw: true });
 // 4. 小華 胡 阿明 放槍
 Stats.recordHand(seats, { draw: false, winner: 1, from: 0, selfDraw: false, tai: 1, items: [{ name: '獨聽', tai: 1 }], delta: [-90, 90, 0, 0] });
 // 5. 阿明 再胡一次（不同台數，驗證台數排行榜人物可重複）
-Stats.recordHand(seats, { draw: false, winner: 0, from: 1, selfDraw: false, tai: 8, items: [{ name: '清一色', tai: 8 }], delta: [190, -190, 0, 0] });
+Stats.recordHand(seats, { draw: false, winner: 0, from: 1, selfDraw: false, tai: 18, items: [{ name: '清一色', tai: 18 }], delta: [190, -190, 0, 0] });
 
 const b = Stats.board('a@x.com');
 const by = (n) => b.find((p) => p.name === n);
@@ -38,9 +38,9 @@ ok(a.email === 'a@x.com' && c.email === null, '真人顯示 email，電腦沒有
 
 // 台數排行榜：同一玩家可重複上榜，依台數降冪排列
 const tb = Stats.taiLeaderboard('a@x.com');
-ok(tb.length === 4 && tb.map((x) => `${x.name}:${x.maxTai}`).join() === '阿明:8,阿明:5,Claude:3,小華:1',
-  '台數榜允許人物重複且依台數降冪：' + tb.map((x) => `${x.name}:${x.maxTai}`).join('、'));
-ok(tb[0].maxTaiItems[0].name === '清一色' && tb[1].maxTaiItems.length === 2, '每筆上榜紀錄各自保留牌型細節');
+ok(tb.length === 3 && tb.map((x) => `${x.name}:${x.maxTai}`).join() === '阿明:18,Claude:16,阿明:15',
+  '台數榜只列 >= 15 台、允許人物重複且依台數降冪：' + tb.map((x) => `${x.name}:${x.maxTai}`).join('、'));
+ok(tb[0].maxTaiItems[0].name === '清一色' && tb[2].maxTaiItems.length === 2, '每筆上榜紀錄各自保留牌型細節');
 
 // 暱稱以最新登入為準
 Stats.rename('a@x.com', '明哥');
@@ -55,18 +55,18 @@ ok(Object.keys(saved).length === 4, '戰績已寫入檔案');
 delete require.cache[require.resolve('../stats.js')];
 const S2 = require('../stats.js');
 ok(S2.board('a@x.com').find((p) => p.email === 'a@x.com').money === 450, '重啟後讀回檔案，金額 +450');
-ok(S2.taiLeaderboard('a@x.com').length === 4, '重啟後台數榜仍保留重複紀錄');
+ok(S2.taiLeaderboard('a@x.com').length === 3, '重啟後台數榜仍保留重複紀錄');
 // 各麻將種類各自記分：台麻、德麻的戰績不會混進美麻，重啟後仍保留
 fs.rmSync(FILE, { force: true });
 fs.rmSync(FILE.replace(/\.json$/, '') + '.variants.json', { force: true });
 delete require.cache[require.resolve('../stats.js')];
 const V = require('../stats.js');
 V.recordHand(seats, { draw: false, winner: 0, selfDraw: true, tai: 5, items: [{ name: '自摸', tai: 1 }], delta: [300, -100, -100, -100] }, 'taiwan');
-V.recordHand(seats, { draw: false, winner: 1, selfDraw: true, tai: 9, items: [{ name: '清一色', tai: 8 }], delta: [-200, 200, 0, 0] }, 'texas');
+V.recordHand(seats, { draw: false, winner: 1, selfDraw: true, tai: 15, items: [{ name: '清一色', tai: 15 }], delta: [-200, 200, 0, 0] }, 'texas');
 const money = (list, e) => (list.find((p) => p.email === e) || {}).money;
 ok(money(V.board('a@x.com', 'taiwan'), 'a@x.com') === 300 && money(V.board('a@x.com', 'texas'), 'a@x.com') === -200, '各種類的金額分開計算');
 ok(V.board('a@x.com', 'american').length === 0, '沒打過的種類計分板是空的');
-ok(V.taiLeaderboard('a@x.com', 'texas').length === 1 && V.taiLeaderboard('a@x.com', 'texas')[0].maxTai === 9, '台數榜只列該種類的紀錄');
+ok(V.taiLeaderboard('a@x.com', 'texas').length === 1 && V.taiLeaderboard('a@x.com', 'texas')[0].maxTai === 15, '台數榜只列該種類的紀錄');
 ok(money(V.board('a@x.com'), 'a@x.com') === 100, '不指定種類時是全部加總');
 V.flush();
 delete require.cache[require.resolve('../stats.js')];
