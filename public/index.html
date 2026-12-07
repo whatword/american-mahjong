@@ -28,29 +28,38 @@
     <h2><button type="button" id="hallTitle" class="navlink" title="回到大廳">🀄 麻將大廳</button></h2>
     <div><button type="button" id="hallMe" class="navlink" title="前往玩家頁面"></button> <button id="logoutBtn" class="ghost">登出</button></div>
   </div>
-  <div class="row hallbar">
-    <button id="createBtn">＋ 開新房間</button>
-    <span id="hallCount" class="hint"></span>
+  <div id="folderTabs" class="folder-tabs" role="tablist" aria-label="麻將種類">
+    <button type="button" class="ftab active" role="tab" data-variant="american">🗽 美國麻將</button>
+    <button type="button" class="ftab" role="tab" data-variant="taiwan">🇹🇼 台灣麻將</button>
+    <button type="button" class="ftab" role="tab" data-variant="texas">🃏 德州麻將</button>
   </div>
-  <div id="roomList"></div>
-  <div class="boardsec">
+  <div id="folderBody" class="folder-body" role="tabpanel">
+    <section class="hallsec">
+      <h3>介紹</h3>
+      <div id="hallIntro" class="intro"></div>
+    </section>
+    <section class="hallsec">
+      <h3>房間 <span id="hallCount" class="hint"></span></h3>
+      <div id="roomList"></div>
+    </section>
+  <div class="boardsec hallsec">
     <div class="tabs" role="tablist">
       <button id="tabBoard" type="button" class="tab active" role="tab">🏆 計分板</button>
       <button id="tabTai" type="button" class="tab" role="tab">🔥 台數榜</button>
     </div>
     <div id="boardPane">
-      <p class="hint">依累計金額排名（所有房間、所有局數的輸贏總和）。點選玩家或電腦查看戰績。</p>
+      <p class="hint">依累計金額排名（這種麻將所有房間、所有局數的輸贏總和）。點選玩家或電腦查看戰績。</p>
       <div id="podium"></div>
       <div id="rankList"></div>
     </div>
     <div id="taiPane" class="hidden">
-      <p class="hint">依單局胡牌台數排名，前十名（含電腦，同一玩家可重複上榜），點選可查看當時的牌型細節。</p>
+      <p class="hint">依這種麻將的單局胡牌台數排名，前十名（含電腦，同一玩家可重複上榜），點選可查看當時的牌型細節。</p>
       <div id="taiPodium"></div>
       <div id="taiList"></div>
     </div>
   </div>
+  </div>
 </div>
-
 <div id="profile" class="panel wide hidden">
   <div class="hallhead">
     <h2><button type="button" id="profileHall" class="navlink" title="回到大廳">🀄 麻將大廳</button></h2>
@@ -117,11 +126,6 @@
   <div class="hallhead">
     <h2><span id="lobbyRoom"></span></h2>
     <button id="leaveBtn" class="ghost">離開房間</button>
-  </div>
-  <div id="variantBox" class="tabs" role="radiogroup" aria-label="麻將種類">
-    <button type="button" class="tab active" role="radio" data-variant="american">美國麻將</button>
-    <button type="button" class="tab" role="radio" data-variant="taiwan">台灣麻將</button>
-    <button type="button" class="tab" role="radio" data-variant="texas">德州麻將</button>
   </div>
   <div id="lobbySeats"></div>
   <div class="row">

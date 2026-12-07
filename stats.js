@@ -4,7 +4,10 @@ const fs = require('fs');
 const path = require('path');
 
 const FILE = process.env.STATS_FILE || path.join(__dirname, 'data', 'stats.json');
-let db = {}; // key -> 戰績
+const VARIANTS = ['american', 'taiwan', 'texas'];
+const VFILE = FILE.replace(/\.json$/, '') + '.variants.json'; // 各麻將種類各自的戰績
+let db = {}; // key -> 戰績 (所有種類加總，個人化頁面、成就、收藏用)
+let vdb = Object.fromEntries(VARIANTS.map((v) => [v, {}])); // 種類 -> key -> 戰績 (各頁籤的計分板、台數榜用)
 let saveTimer = null;
 
 // 成就：所有可胡牌形式 (名稱要和 game.js evaluate 回傳的項目名稱一致)，依台數多到少排列
@@ -34,8 +37,13 @@ function load() {
   } catch {
     db = {};
   }
+  // 各種類戰績：沒有這個檔 (舊版本) 時，舊紀錄全部歸入美國麻將
+  let loaded = null;
+  try { loaded = JSON.parse(fs.readFileSync(VFILE, 'utf8')); } catch { /* 沒有檔案 */ }
+  vdb = Object.fromEntries(VARIANTS.map((v) => [v, loaded && loaded[v] ? loaded[v] : {}]));
+  if (!loaded) vdb.american = JSON.parse(JSON.stringify(db));
   // 舊資料沒有分「跟玩家／跟電腦」的金額：只跟一種對手有過輸贏的，可以確定歸類；其餘留在「舊紀錄（未分類）」
-  for (const e of Object.values(db)) {
+  for (const e of [...Object.values(db), ...VARIANTS.flatMap((v) => Object.values(vdb[v]))]) {
     if (e.moneyVsHuman !== undefined) continue;
     const metHuman = e.vsHuman.w + e.vsHuman.l > 0;
     const metBot = e.vsBot.w + e.vsBot.l > 0;
@@ -54,6 +62,8 @@ function save() {
       const tmp = FILE + '.tmp';
       fs.writeFileSync(tmp, JSON.stringify(db));
       fs.renameSync(tmp, FILE);
+      fs.writeFileSync(VFILE + '.tmp', JSON.stringify(vdb));
+      fs.renameSync(VFILE + '.tmp', VFILE);
     } catch (e) {
       console.error('計分板存檔失敗', e.message);
     }
@@ -66,6 +76,7 @@ function flush() {
   saveTimer = null;
   fs.mkdirSync(path.dirname(FILE), { recursive: true });
   fs.writeFileSync(FILE, JSON.stringify(db));
+  fs.writeFileSync(VFILE, JSON.stringify(vdb));
 }
 
 // 座位 -> 計分板身分
@@ -75,7 +86,7 @@ function keyOf(seat) {
   return seat.token ? 'u:' + seat.token : null;
 }
 
-function entry(seat) {
+function entry(seat, db) {
   const key = keyOf(seat);
   if (!key) return null;
   if (!db[key]) {
@@ -90,8 +101,13 @@ function entry(seat) {
 
 // 記錄一局結果。seats: 房間座位；result: { draw, winner, from, selfDraw, delta }
 // 對戰勝負：胡牌者「贏」每一位付錢的人，付錢的人「輸」給胡牌者；依對手是真人或電腦分開統計
-function recordHand(seats, result) {
-  const es = seats.map(entry);
+function recordHand(seats, result, variant) {
+  record(db, seats, result);
+  record(vdb[VARIANTS.includes(variant) ? variant : 'american'], seats, result);
+  save();
+}
+function record(db, seats, result) {
+  const es = seats.map((s) => entry(s, db));
   es.forEach((e) => { if (e) e.hands++; });
   if (result && !result.draw) {
     const { winner, delta } = result;
@@ -137,13 +153,13 @@ function recordHand(seats, result) {
       if (es[p]) (seats[winner].bot ? es[p].vsBot : es[p].vsHuman).l++;
     }
   }
-  save();
 }
-
+const allDb = () => db;
 const rate = (w, n) => (n ? w / n : null);
 
 // 計分板：金額由多到少。真人顯示「暱稱(email)」
-function board(myEmail) {
+function board(myEmail, variant) {
+  const db = variant ? (vdb[variant] || {}) : allDb();
   const list = Object.entries(db).map(([key, e]) => ({
     id: key,
     you: key === 'u:' + myEmail,
@@ -171,7 +187,8 @@ function board(myEmail) {
 }
 
 // 台數排行榜：所有單局胡牌紀錄依台數降冪取前 10（同一玩家可重複上榜），每筆含牌型細節
-function taiLeaderboard(myEmail) {
+function taiLeaderboard(myEmail, variant) {
+  const db = variant ? (vdb[variant] || {}) : allDb();
   const list = [];
   for (const [key, e] of Object.entries(db)) {
     const records = Array.isArray(e.taiRecords)
@@ -200,7 +217,7 @@ function rename(email, name) {
   if (e && e.name !== name) { e.name = name; save(); }
 }
 
-function reset() { db = {}; }
+function reset() { db = {}; vdb = Object.fromEntries(VARIANTS.map((v) => [v, {}])); }
 
 load();
-module.exports = { ACHIEVEMENTS, recordHand, board, taiLeaderboard, rename, flush, reset, FILE };
+module.exports = { VARIANTS, ACHIEVEMENTS, recordHand, board, taiLeaderboard, rename, flush, reset, FILE };

@@ -1475,7 +1475,7 @@ class Room {
         };
       });
     }
-    Stats.recordHand(this.seats, this.result); // 計分板：累計金額、勝率、自摸、放槍
+    Stats.recordHand(this.seats, this.result, this.variant); // 計分板：累計金額、勝率、自摸、放槍
     hallChanged(); // 大廳的計分板即時更新
     if (dealerStays) this.streak++;
     else {
@@ -1845,7 +1845,8 @@ function hallList(email) {
 }
 
 function sendHall(ws) {
-  send(ws, { type: 'hall', rooms: hallList(ws.user.email), max: MAX_ROOMS, me: ws.user, board: Stats.board(ws.user.email), taiBoard: Stats.taiLeaderboard(ws.user.email), achievements: Stats.ACHIEVEMENTS });
+  send(ws, { type: 'hall', rooms: hallList(ws.user.email), max: MAX_ROOMS, me: ws.user, board: Stats.board(ws.user.email), taiBoard: Stats.taiLeaderboard(ws.user.email),
+    variantBoards: Object.fromEntries(VARIANTS.map((v) => [v, { board: Stats.board(ws.user.email, v), taiBoard: Stats.taiLeaderboard(ws.user.email, v) }])), achievements: Stats.ACHIEVEMENTS });
 }
 
 // 房間有變動時，更新所有在大廳的玩家畫面 (同一輪事件只送一次)
@@ -1958,10 +1959,15 @@ wss.on('connection', (ws) => {
     // 大廳
     if (!ws.ctx) {
       if (msg.type === 'create') {
-        if (rooms.size >= MAX_ROOMS) { send(ws, { type: 'toast', text: `房間已達上限 ${MAX_ROOMS} 間` }); return sendHall(ws); }
-        const id = ['1', '2', '3', '4'].find((k) => !rooms.has(k));
+        const variant = VARIANTS.includes(msg.variant) ? msg.variant : 'american';
+        // 每種麻將各自最多 MAX_ROOMS 間 (房間編號全域唯一，桌名在各種類內從 1 開始)
+        const same = [...rooms.values()].filter((r) => r.variant === variant);
+        if (same.length >= MAX_ROOMS) { send(ws, { type: 'toast', text: `這個麻將的房間已達上限 ${MAX_ROOMS} 間` }); return sendHall(ws); }
+        const id = Array.from({ length: MAX_ROOMS * VARIANTS.length }, (_, k) => String(k + 1)).find((k) => !rooms.has(k));
+        const no = [1, 2, 3, 4].find((n) => !same.some((r) => r.title === `第 ${n} 桌`));
         const room = new Room(id);
-        room.title = `第 ${id} 桌`;
+        room.variant = variant;
+        room.title = `第 ${no} 桌`;
         rooms.set(id, room);
         enterRoom(ws, room);
         if (!ws.ctx) { rooms.delete(id); hallChanged(); }
@@ -2054,7 +2060,8 @@ wss.on('connection', (ws) => {
       case 'addbot': if (seat === room.host()) room.addBot(); break;
       case 'removebot': if (seat === room.host()) room.removeSeat(Number(msg.seat)); break;
       case 'setvariant':
-        if (seat === room.host() && room.state === 'lobby' && VARIANTS.includes(msg.variant)) { room.variant = msg.variant; room.broadcast(); hallChanged(); }
+        // 麻將種類在建立房間時決定 (房間數量依種類分頁計算)，不能中途更換
+        send(ws, { type: 'toast', text: '麻將種類在建立房間時決定，不能更換' });
         break;
       case 'start': if (seat === room.host()) room.startGame(); break;
       case 'next': if (room.phase === 'over') room.confirmNext(seat); break;

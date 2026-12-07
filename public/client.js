@@ -294,7 +294,7 @@ function connect(name, email) {
       $('sayLayer').querySelectorAll('.say').forEach((e) => e.remove());
       for (const k of Object.keys(sayEls)) delete sayEls[k];
     }
-    else if (m.type === 'state') { S = m; render(); }
+    else if (m.type === 'state') { S = m; hallVariant = VARIANT_SHORT[m.variant] ? m.variant : hallVariant; render(); }
     else if (m.type === 'toast') toast(m.text);
     else if (m.type === 'say') showSay(m);
     else if (m.type === 'dealerShout') { if (S) { Object.assign(dealerShout, { text: m.text, until: Date.now() + 2200, nag: false }); syncDealerSay(); setTimeout(syncDealerSay, 2250); } }
@@ -322,6 +322,30 @@ if ($('name').value && EMAIL_RE.test($('email').value)) connect($('name').value.
 
 // ---------- 大廳 ----------
 const VARIANT_SHORT = { american: '美麻', taiwan: '台麻', texas: '德麻' };
+const VARIANT_INTRO = {
+  american: [
+    '美麻：手牌換三張',
+    '十六張麻將為底，莊家開局可與其他玩家交換手牌，每次換三張，最多兩次。',
+    '支援 MIGI（前兩巡無吃碰可喊）、嚦咕嚦咕、八仙過海、七搶一等特殊牌型。',
+  ],
+  taiwan: [
+    '台麻：經典十六張',
+    '正統台灣十六張麻將規則，無額外變體機制，考驗純粹的做牌與防守功力。',
+    '支援 MIGI（前兩巡無吃碰可喊）、嚦咕嚦咕、八仙過海、七搶一等特殊牌型。',
+  ],
+  texas: [
+    '德麻：公牌五選三',
+    '開局閒家 13 張、莊家 14 張，場上共有 5 張全體共用的「公牌」（第 1、4、8 巡依序翻開 3/1/1 張）。',
+    '公牌不可打出亦不可吃碰槓，胡牌時須從公牌任選 3 張搭配手牌，湊齊 17 張（5 搭 1 對）。',
+  ],
+};
+let hallVariant = VARIANT_SHORT[localStorage.getItem('mj_hall_variant')] ? localStorage.getItem('mj_hall_variant') : 'american';
+function setHallVariant(v) {
+  hallVariant = v;
+  localStorage.setItem('mj_hall_variant', v);
+  if (hall) renderHall();
+}
+document.querySelectorAll('#folderTabs .ftab').forEach((b) => { b.onclick = () => setHallVariant(b.dataset.variant); });
 function renderHall() {
   show(profileOpen ? 'profile' : 'hall');
   $('hallMe').textContent = $('profileMe').textContent = `👤 ${me.name}`;
@@ -329,22 +353,25 @@ function renderHall() {
   $('profileMe').title = me.email;
   const list = $('roomList');
   list.innerHTML = '';
-  $('hallCount').textContent = `房間 ${hall.rooms.length} / ${hall.max}`;
-  renderBoard(hall.board || []);
-  renderMe(hall.board || [], hall.achievements || []);
-  renderTaiBoard(hall.taiBoard || []);
-  $('createBtn').disabled = hall.rooms.length >= hall.max;
-  if (!hall.rooms.length) {
-    list.innerHTML = '<p class="hint">目前沒有房間，按「開新房間」建立一桌。</p>';
-    return;
-  }
-  for (const r of hall.rooms) {
+  document.querySelectorAll('#folderTabs .ftab').forEach((b) => {
+    const on = b.dataset.variant === hallVariant;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', on);
+  });
+  $('hallIntro').innerHTML = VARIANT_INTRO[hallVariant].map((t) => `<p>${escapeHtml(t)}</p>`).join('');
+  const rooms = hall.rooms.filter((r) => r.variant === hallVariant);
+  $('hallCount').textContent = `${rooms.length} / ${hall.max}`;
+  const vb = (hall.variantBoards || {})[hallVariant] || { board: [], taiBoard: [] };
+  renderBoard(vb.board);
+  renderMe(hall.board || [], hall.achievements || []); // 個人化頁面：所有麻將加總
+  renderTaiBoard(vb.taiBoard);
+  for (const r of rooms) {
     const card = document.createElement('div');
     card.className = 'roomcard' + (r.mine ? ' mine' : '');
     const status = r.state === 'playing' ? '<span class="tag playing">遊戲中</span>' : '<span class="tag waiting">等待中</span>';
     const seats = r.players.map((n) => `<li>${n ? escapeHtml(n) : '<em>空位</em>'}</li>`).join('');
     const specText = r.spectators ? ` <span class="spec-count">(${r.spectators} 人觀戰)</span>` : '';
-    card.innerHTML = `<div class="rtitle">${escapeHtml(r.title)} <small>${VARIANT_SHORT[r.variant] || '美麻'}</small> ${status}</div><div class="rcount">${r.count} / 4 人${specText}</div><ul>${seats}</ul>`;
+    card.innerHTML = `<div class="rtitle">${escapeHtml(r.title)} ${status}</div><div class="rcount">${r.count} / 4 人${specText}</div><ul>${seats}</ul>`;
     const b = document.createElement('button');
     if (r.mine) {
       b.textContent = '回到房間';
@@ -363,8 +390,19 @@ function renderHall() {
     card.appendChild(b);
     list.appendChild(card);
   }
+  // 「＋」按鈕：這種麻將最多 hall.max 間房
+  if (rooms.length < hall.max) {
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.id = 'createBtn';
+    add.className = 'roomadd';
+    add.setAttribute('aria-label', '開新房間');
+    add.title = '開新房間';
+    add.textContent = '＋';
+    add.onclick = () => send({ type: 'create', variant: hallVariant });
+    list.appendChild(add);
+  }
 }
-$('createBtn').onclick = () => send({ type: 'create' });
 
 // ---------- 計分板 ----------
 const money = (n) => (n > 0 ? '+' : '') + n.toLocaleString();
@@ -725,18 +763,11 @@ function renderLobby() {
     }
     box.appendChild(d);
   });
-  document.querySelectorAll('#variantBox .tab').forEach((b) => {
-    const on = b.dataset.variant === S.variant;
-    b.classList.toggle('active', on);
-    b.setAttribute('aria-checked', on);
-    b.disabled = !isHost && !on;
-  });
   const full = S.seats.every(Boolean);
   $('addBotBtn').disabled = !isHost || full;
   $('startBtn').disabled = !isHost || !full;
   $('startBtn').textContent = isHost ? '開始遊戲' : '等待房主開始';
 }
-document.querySelectorAll('#variantBox .tab').forEach((b) => { b.onclick = () => send({ type: 'setvariant', variant: b.dataset.variant }); });
 $('addBotBtn').onclick = () => send({ type: 'addbot' });
 $('startBtn').onclick = () => send({ type: 'start' });
 

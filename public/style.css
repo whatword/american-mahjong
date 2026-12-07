@@ -3397,3 +3397,69 @@ canvas.fly3d {
 #wallRing.early { color: #4cd964; }
 #wallRing.mid { color: #ffd60a; }
 #wallRing.late { color: #ff453a; }
+/* 大廳：資料夾頁籤 (美國麻將 / 台灣麻將 / 德州麻將) */
+.folder-tabs {
+  display: flex;
+  gap: 4px;
+  margin-top: 8px;
+  padding-left: 8px;
+  align-items: flex-end;
+}
+.ftab {
+  background: #0a2a1c;
+  color: #cde;
+  border: 1px solid #ffffff22;
+  border-bottom: 0;
+  border-radius: 10px 10px 0 0;
+  padding: 8px 18px;
+  font-size: 16px;
+  position: relative;
+  top: 1px;
+}
+.ftab.active {
+  background: #114a30;
+  color: #f4c542;
+  font-weight: bold;
+  padding-top: 11px;
+  z-index: 1;
+}
+.folder-body {
+  background: #114a30;
+  border: 1px solid #ffffff22;
+  border-radius: 10px;
+  padding: 6px 16px 16px;
+}
+.hallsec h3 {
+  margin: 14px 0 8px;
+}
+.hallsec h3 .hint {
+  font-weight: normal;
+  margin-left: 6px;
+}
+.intro p {
+  margin: 4px 0;
+  line-height: 1.6;
+}
+.folder-body .boardsec {
+  margin-top: 18px;
+}
+button.roomadd {
+  min-height: 120px;
+  font-size: 44px;
+  background: transparent;
+  color: #f4c542;
+  border: 2px dashed #f4c54288;
+  border-radius: 10px;
+}
+button.roomadd:hover {
+  background: #f4c54222;
+}
+@media (max-width: 600px) {
+  .ftab {
+    padding: 7px 10px;
+    font-size: 14px;
+  }
+  .folder-body {
+    padding: 4px 10px 12px;
+  }
+}

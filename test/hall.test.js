@@ -85,6 +85,12 @@ async function main() {
   const t = await e.wait(isType('toast'));
   ok(/上限 4/.test(t.text), '第 5 間房被拒絕：' + t.text);
 
+  // 房間上限依麻將種類分開算：美麻滿了，台麻、德麻還能各開 4 間
+  e.send({ type: 'create', variant: 'taiwan' });
+  const tw = await e.wait(isType('state'));
+  ok(tw.variant === 'taiwan' && tw.title === '第 1 桌', '台灣麻將另外計算，可開第 1 桌');
+  e.send({ type: 'leave' });
+  await e.wait(isType('hall'));
   // 離開房間：等待中離開會讓出座位；最後一個真人離開，房間刪除
   others[2].send({ type: 'leave' });
   h = await others[2].wait(isType('hall'));
