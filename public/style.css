@@ -656,6 +656,33 @@ button:disabled {
 .hallhead h2 {
   margin: 0;
 }
+/* 可點擊的標題與玩家名稱：滑過時反白 */
+button.navlink {
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: bold;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+#hallMe,
+#profileMe {
+  font-size: 1.5em; /* 與 h2「麻將大廳」同大 */
+}
+button.navlink:hover,
+button.navlink:focus-visible {
+  background: rgba(244, 197, 66, 0.18);
+  color: #f4c542;
+}
+button.navlink.current {
+  cursor: default;
+}
+button.navlink.current:hover {
+  background: transparent;
+  color: inherit;
+}
 
 .hallbar {
   justify-content: flex-start;
@@ -1411,11 +1438,6 @@ button,
   /* 大廳與計分板 */
   .hallhead {
     flex-wrap: wrap;
-  }
-
-  #hallMe {
-    font-size: 13px;
-    word-break: break-all;
   }
 
   #roomList {

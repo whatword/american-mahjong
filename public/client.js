@@ -242,7 +242,7 @@ $('name').value = localStorage.getItem('mj_name') || '';
 $('email').value = localStorage.getItem('mj_email') || '';
 
 function show(id) {
-  for (const k of ['login', 'hall', 'lobby', 'game']) $(k).classList.toggle('hidden', k !== id);
+  for (const k of ['login', 'hall', 'profile', 'lobby', 'game']) $(k).classList.toggle('hidden', k !== id);
 }
 
 $('loginForm').onsubmit = (e) => {
@@ -255,9 +255,10 @@ $('loginForm').onsubmit = (e) => {
   connect(name, email);
 };
 
-$('logoutBtn').onclick = () => {
+$('logoutBtn').onclick = $('profileLogout').onclick = () => {
   localStorage.removeItem('mj_email');
   me = null;
+  profileOpen = false;
   if (ws) { ws.onclose = null; ws.close(); }
   show('login');
 };
@@ -285,14 +286,13 @@ function connect(name, email) {
       ws.onclose = null;
       ws.close();
     } else if (m.type === 'hall') {
-      const fromGame = !!S;
+      if (S) profileOpen = false;
       S = null; hall = m; renderHall();
       // 回到大廳：發牌機氣泡和其他對話框都收掉，不留在大廳畫面上
       dealerShout.text = null; dealerShout.until = 0; dealerShout.nag = false;
       hideDealerSay();
       $('sayLayer').querySelectorAll('.say').forEach((e) => e.remove());
       for (const k of Object.keys(sayEls)) delete sayEls[k];
-      if (fromGame && hallTab === 'me') send({ type: 'habitRadar' });
     }
     else if (m.type === 'state') { S = m; render(); }
     else if (m.type === 'toast') toast(m.text);
@@ -323,8 +323,10 @@ if ($('name').value && EMAIL_RE.test($('email').value)) connect($('name').value.
 // ---------- 大廳 ----------
 const VARIANT_SHORT = { american: '美麻', taiwan: '台麻', texas: '德麻' };
 function renderHall() {
-  show('hall');
-  $('hallMe').textContent = `${me.name}（${me.email}）`;
+  show(profileOpen ? 'profile' : 'hall');
+  $('hallMe').textContent = $('profileMe').textContent = `👤 ${me.name}`;
+  $('hallMe').title = '前往玩家頁面';
+  $('profileMe').title = me.email;
   const list = $('roomList');
   list.innerHTML = '';
   $('hallCount').textContent = `房間 ${hall.rooms.length} / ${hall.max}`;
@@ -449,17 +451,33 @@ function setHallTab(t) {
   hallTab = t;
   $('boardPane').classList.toggle('hidden', t !== 'board');
   $('taiPane').classList.toggle('hidden', t !== 'tai');
+  $('tabBoard').classList.toggle('active', t === 'board');
+  $('tabTai').classList.toggle('active', t === 'tai');
+}
+// ---------- 玩家頁面 (個人化、成就、收藏) ----------
+let profileOpen = false, profileTab = 'me';
+function setProfileTab(t) {
+  profileTab = t;
   $('mePane').classList.toggle('hidden', t !== 'me');
   $('achPane').classList.toggle('hidden', t !== 'ach');
   $('colPane').classList.toggle('hidden', t !== 'col');
-  $('tabBoard').classList.toggle('active', t === 'board');
-  $('tabTai').classList.toggle('active', t === 'tai');
   $('tabMe').classList.toggle('active', t === 'me');
   $('tabAch').classList.toggle('active', t === 'ach');
   $('tabCol').classList.toggle('active', t === 'col');
   if (t === 'me') send({ type: 'habitRadar' });
 }
-
+function openProfile() {
+  if (!me || !hall) return;
+  profileOpen = true;
+  show('profile');
+  setProfileTab(profileTab);
+}
+function openHall() {
+  profileOpen = false;
+  if (me && hall) show('hall');
+}
+$('hallTitle').onclick = $('profileHall').onclick = openHall;
+$('hallMe').onclick = openProfile;
 // 打牌習慣六角雷達圖 (Chart.js 從 CDN 載入，載入失敗就不顯示圖)
 let radarChart = null;
 function renderRadar(data) {
@@ -529,9 +547,9 @@ function renderRadar(data) {
 }
 $('tabBoard').onclick = () => setHallTab('board');
 $('tabTai').onclick = () => setHallTab('tai');
-$('tabMe').onclick = () => setHallTab('me');
-$('tabAch').onclick = () => setHallTab('ach');
-$('tabCol').onclick = () => setHallTab('col');
+$('tabMe').onclick = () => setProfileTab('me');
+$('tabAch').onclick = () => setProfileTab('ach');
+$('tabCol').onclick = () => setProfileTab('col');
 
 // ---------- 台數排行榜 ----------
 function renderTaiBoard(list) {

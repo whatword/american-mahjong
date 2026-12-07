@@ -25,8 +25,8 @@
 
 <div id="hall" class="panel wide hidden">
   <div class="hallhead">
-    <h2>🀄 大廳</h2>
-    <div><span id="hallMe"></span> <button id="logoutBtn" class="ghost">登出</button></div>
+    <h2><button type="button" id="hallTitle" class="navlink" title="回到大廳">🀄 麻將大廳</button></h2>
+    <div><button type="button" id="hallMe" class="navlink" title="前往玩家頁面"></button> <button id="logoutBtn" class="ghost">登出</button></div>
   </div>
   <div class="row hallbar">
     <button id="createBtn">＋ 開新房間</button>
@@ -37,16 +37,32 @@
     <div class="tabs" role="tablist">
       <button id="tabBoard" type="button" class="tab active" role="tab">🏆 計分板</button>
       <button id="tabTai" type="button" class="tab" role="tab">🔥 台數榜</button>
-      <button id="tabMe" type="button" class="tab" role="tab">👤 個人化</button>
-      <button id="tabAch" type="button" class="tab" role="tab">🏅 成就</button>
-      <button id="tabCol" type="button" class="tab" role="tab">🀄 收藏</button>
     </div>
     <div id="boardPane">
       <p class="hint">依累計金額排名（所有房間、所有局數的輸贏總和）。點選玩家或電腦查看戰績。</p>
       <div id="podium"></div>
       <div id="rankList"></div>
     </div>
-    <div id="mePane" class="hidden">
+    <div id="taiPane" class="hidden">
+      <p class="hint">依單局胡牌台數排名，前十名（含電腦，同一玩家可重複上榜），點選可查看當時的牌型細節。</p>
+      <div id="taiPodium"></div>
+      <div id="taiList"></div>
+    </div>
+  </div>
+</div>
+
+<div id="profile" class="panel wide hidden">
+  <div class="hallhead">
+    <h2><button type="button" id="profileHall" class="navlink" title="回到大廳">🀄 麻將大廳</button></h2>
+    <div><button type="button" id="profileMe" class="navlink current" aria-current="page"></button> <button id="profileLogout" class="ghost">登出</button></div>
+  </div>
+  <div class="boardsec">
+    <div class="tabs" role="tablist">
+      <button id="tabMe" type="button" class="tab active" role="tab">👤 個人化</button>
+      <button id="tabAch" type="button" class="tab" role="tab">🏅 成就</button>
+      <button id="tabCol" type="button" class="tab" role="tab">🀄 收藏</button>
+    </div>
+    <div id="mePane">
       <div id="meStats"></div>
       <h3>📈 打牌習慣</h3>
       <p class="hint">系統會記錄你親自操作的每一次打牌、吃碰槓與過水（電腦代打不算），只保留最新 20 局。下載「AI 分析檔」和「原始資料」後，一起提供給 ChatGPT、Claude 等 AI，就會得到打牌建議、做得好與要改善的地方。</p>
@@ -68,14 +84,8 @@
       <p class="hint">用哪一張牌胡牌，就會收藏那張牌（不含花牌）。自摸、放槍胡都算，點亮的牌右下角是胡過的次數。</p>
       <div id="colList"></div>
     </div>
-    <div id="taiPane" class="hidden">
-      <p class="hint">依單局胡牌台數排名，前十名（含電腦，同一玩家可重複上榜），點選可查看當時的牌型細節。</p>
-      <div id="taiPodium"></div>
-      <div id="taiList"></div>
-    </div>
   </div>
 </div>
-
 <div id="statModal" class="hidden"></div>
 
 <!-- 語音設定面板 -->
