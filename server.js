@@ -341,6 +341,7 @@ class Room {
     this.breakInfo = null;
     this.handDice = null;
     this.dealStage = null;
+    for (const x of this.seats) if (x) x.pubSel = null;
     this.pub = null;
     this.pubDue = false;
     this.pubWait = null;
@@ -421,7 +422,8 @@ class Room {
         if (PUB_FIRST_PAUSE_MS) { // 等公牌依序發完 (動畫)，再開始打牌
           this.phase = 'flower';
           this.turn = this.dealer;
-          this.setTimer(PUB_FIRST_PAUSE_MS, () => { this.phase = 'swapAsk'; this.finishSwap(); });
+          this.pubWait = this.dealer; // 莊家已經開門 (門牌已在摸牌位)，等待期間仍留在摸牌位，開始打牌時不必再跑一次發牌動畫
+          this.setTimer(PUB_FIRST_PAUSE_MS, () => { this.pubWait = null; this.phase = 'swapAsk'; this.finishSwap(); });
           return this.broadcast();
         }
       }
@@ -476,6 +478,43 @@ class Room {
   // 已發出的公牌 (非德麻回傳 null)
   pubOpen() {
     return this.pub ? this.pub.slice() : null;
+  }
+
+  // 德麻：提示 (ℹ) 沒開的真人玩家，要自己選 3 張公牌；胡牌用他選的那 3 張。電腦、代打、提示開啟時由伺服器自動挑最高台數
+  manualPub(i) {
+    const s = this.seats[i];
+    return !!(this.pub && this.pub.length >= 3 && s && !this.isAuto(i) && !(s.ws && s.ws.eye));
+  }
+  // 玩家自己選的公牌編號 (預設最先發的 3 張)
+  pubSelOf(i) {
+    const sel = this.seats[i] && this.seats[i].pubSel;
+    return Array.isArray(sel) && sel.every((k) => k < this.pub.length) ? sel : [0, 1, 2];
+  }
+  setPubSel(i, sel) {
+    const s = this.seats[i];
+    if (!this.pub || !s || !Array.isArray(sel) || sel.length > PUB_USE) return;
+    if (!sel.every((k) => Number.isInteger(k) && k >= 0 && k < this.pub.length) || new Set(sel).size !== sel.length) return;
+    s.pubSel = sel.slice();
+    this.refreshHuOpts(i);
+    this.broadcast();
+  }
+  // 別人打牌時 (叫牌階段)，玩家改了公牌選擇或提示開關，胡的燈要跟著變
+  refreshHuOpts(i) {
+    const c = this.claims && this.claims[i];
+    if (this.phase !== 'claim' || !c || c.resp || !this.last) return;
+    const o = c.opts, s = this.seats[i];
+    const st = this.huState(i, this.last.tile);
+    o.hu = st.hu && !s.noRon;
+    o.huAny = st.any && !st.hu && !s.noRon;
+    o.any = o.hu || o.huAny || o.pong || o.kong || o.chi.length > 0;
+  }
+  // 能不能胡 tile：hu = 照目前的公牌選擇能胡；any = 換一組公牌就能胡 (選錯了)
+  huState(i, tile) {
+    const s = this.seats[i];
+    const any = this.canWinOf([...s.hand, tile], s.melds.length);
+    if (!any) return { hu: false, any: false };
+    if (!this.manualPub(i)) return { hu: true, any: true };
+    return { hu: !!this.evalWin(i, tile, false), any: true };
   }
 
   // 玩家 i 的公牌最佳 3 張 (回傳 pub 的索引)：能胡就取台數最高的組合；否則取向聽數最低的 (聽牌時比較胡牌台數)
@@ -553,7 +592,7 @@ class Room {
     // 莊家已在開局抽過門牌 (17 張)，換牌結束直接出牌，不再摸牌
     const d = this.seats[this.dealer];
     // 不論有沒有換牌：以排序後最右邊 (最大) 的牌當作第 17 張，畫面上手牌維持排序
-    d.drawn = Math.max(...d.hand);
+    if (this.variant !== 'texas' || d.drawn == null) d.drawn = Math.max(...d.hand); // 德麻：門牌就留在摸牌位，不重排
     this.startMigiAsk();
   }
 
@@ -864,11 +903,13 @@ class Room {
     const jiagang = justClaimed ? [] : s.melds.filter((m) => m.type === 'pong' && c[m.tiles[0]] >= 1).map((m) => m.tiles[0]);
     // 過水中連自摸都不行
     const hu = s.drawn != null && !s.noRon && !!this.evalWin(i, null, true);
+    // 德麻：沒開提示的玩家公牌選錯 (換一組就能自摸)，胡的燈暗掉，等玩家選對
+    const huAny = !hu && s.drawn != null && !s.noRon && this.manualPub(i) && this.canWinOf(s.hand, s.melds.length);
     if (s.migi || s.yan) return { hu, angang: [], jiagang: [], migi: [], ting: [], yan: false, locked: true };
     const allowed = new Set(this.allowedDiscards(i));
     const forbid = [...new Set(s.hand.filter((t) => !allowed.has(t)))];
     const yan = !!(s.ting && !s.yan && !s.migi && s.drawn != null && !hu && !s.noRon);
-    return { hu, angang, jiagang, migi: this.migiOptions(i).filter((t) => allowed.has(t)), ting: this.tingOptions(i).filter((t) => allowed.has(t)), yan, forbid };
+    return { hu, huAny, angang, jiagang, migi: this.migiOptions(i).filter((t) => allowed.has(t)), ting: this.tingOptions(i).filter((t) => allowed.has(t)), yan, forbid };
   }
 
   // 聽：任何時候，打出某張後即聽牌者可宣告
@@ -905,12 +946,20 @@ class Room {
     const winTile = tile == null ? s.drawn : tile;
     // 換完牌莊家第一手 (還沒有人打牌、吃碰槓) 就自摸：算 MIGI 自摸
     const dealerFirst = selfDraw && i === this.dealer && this.discardCount === 0 && !this.called && s.melds.length === 0;
-    return G.evaluatePub({
+    const ctx = {
       hand, melds: s.melds, flowers: s.flowers,
       seatWind: (i - this.dealer + 4) % 4, roundWind: this.round,
       selfDraw, winTile, kongDraw: this.kongDraw || !!this.afterBack, haidi: this.wall.length <= DEAD_WALL,
       migi: s.migi || dealerFirst, yan: s.yan, robKong: !!(this.last && this.last.rob && tile != null),
-    }, this.pubOpen());
+    };
+    if (this.manualPub(i)) {
+      // 自己選公牌：只用他選的 3 張
+      const combo = this.pubSelOf(i).map((k) => this.pub[k]);
+      if (combo.length !== PUB_USE) return null; // 還沒選滿 3 張
+      const r = G.evaluate({ ...ctx, hand: hand.concat(combo), pubAll: this.pubOpen(), pubUsed: combo });
+      return r ? { ...r, pub: combo } : null;
+    }
+    return G.evaluatePub(ctx, this.pubOpen());
   }
 
   claimOptions(i, tile, isNext) {
@@ -918,7 +967,11 @@ class Room {
     const c = G.counts(s.hand);
     const o = { hu: false, pong: false, kong: false, chi: [] };
     // 過水：之前可以胡卻沒胡，要等自己打出一張牌後才能再胡別人打的牌 (自摸不受影響)
-    if (this.canWinOf([...s.hand, tile], s.melds.length) && !s.noRon) o.hu = true;
+    if (!s.noRon) {
+      const st = this.huState(i, tile);
+      o.hu = st.hu;
+      o.huAny = st.any && !st.hu; // 德麻：公牌選錯，胡的燈暗掉
+    }
     if (s.migi || s.yan) { o.any = o.hu; o.forced = o.hu; return o; } // MIGI／眼牌後只能胡，且有槍牌必須胡
     if (s.ting) { o.any = o.hu; return o; } // 聽牌後只能胡，不詢問吃／碰／槓 (可選擇不胡)
     // 過碰：之前放棄碰同一張牌，且自己尚未打出牌，就不能再碰/槓
@@ -935,7 +988,7 @@ class Room {
       if (has(-1) && has(1)) o.chi.push([tile - 1, tile + 1]);
       if (has(1) && has(2)) o.chi.push([tile + 1, tile + 2]);
     }
-    o.any = o.hu || o.pong || o.kong || o.chi.length > 0;
+    o.any = o.hu || !!o.huAny || o.pong || o.kong || o.chi.length > 0;
     return o;
   }
 
@@ -1153,14 +1206,17 @@ class Room {
     const tile = meld.tiles[0];
     this.habit(i, () => ({ k: 'kong', type: 'jiagang', tile: tileName(tile) }));
     const claims = {};
+    const prevLast = this.last;
     for (let k = 1; k <= 3; k++) {
       const p = (i + k) % 4;
       const ps = this.seats[p];
-      if (this.canWinOf([...ps.hand, tile], ps.melds.length) && !ps.noRon) {
-        claims[p] = { opts: { hu: true, pong: false, kong: false, chi: [], any: true, forced: ps.migi || ps.yan }, resp: null };
+      if (!ps.noRon) {
+        this.last = { tile, from: i, rob: true, meld };
+        const st = this.huState(p, tile);
+        if (st.any) claims[p] = { opts: { hu: st.hu, huAny: !st.hu, pong: false, kong: false, chi: [], any: true, forced: !!(ps.migi || ps.yan) }, resp: null };
       }
     }
-    if (Object.keys(claims).length === 0) return this.applyJiagang(i, meld);
+    if (Object.keys(claims).length === 0) { this.last = prevLast; return this.applyJiagang(i, meld); }
     this.last = { tile, from: i, rob: true, meld };
     this.phase = 'claim';
     this.claims = claims;
@@ -1249,7 +1305,7 @@ class Room {
   pongDecided() {
     const cs = Object.values(this.claims);
     if (!cs.some((c) => c.resp && (c.resp.type === 'pong' || c.resp.type === 'kong'))) return false;
-    return cs.every((c) => c.resp || !(c.opts.hu || c.opts.pong || c.opts.kong));
+    return cs.every((c) => c.resp || !(c.opts.hu || c.opts.huAny || c.opts.pong || c.opts.kong));
   }
 
   // 胡牌最大：依順位找第一位「可以胡、且還沒選過」的玩家；
@@ -1259,7 +1315,7 @@ class Room {
     for (let k = 1; k <= 3; k++) {
       const p = (from + k) % 4;
       const c = this.claims[p];
-      if (!c || !c.opts.hu) continue;
+      if (!c || !(c.opts.hu || c.opts.huAny)) continue; // 德麻：順位較前、公牌還沒選對的人，要等他選對或過水
       const t = c.resp && c.resp.type;
       if (t === 'hu') return true;
       if (!t) return false; // 順位較前的可胡者還沒決定，要等他
@@ -1290,7 +1346,7 @@ class Room {
       // 過碰：可以碰卻沒碰，到輪到自己之前不能再碰同一張
       if ((c.opts.pong || c.opts.kong) && t !== 'pong' && t !== 'kong' && t !== 'hu') this.seats[p].noPong.add(tile);
       // 過水：可以胡卻沒胡 (按過、時間到、改選吃碰)，到自己打出一張牌前都不能胡別人的牌
-      if (c.opts.hu && t !== 'hu' && !c.opts.forced) this.seats[p].noRon = true;
+      if ((c.opts.hu || c.opts.huAny) && t !== 'hu' && !c.opts.forced) this.seats[p].noRon = true; // 公牌沒選對、時間到，一樣過水
     }
     const respOf = (p) => {
       const c = this.claims[p];
@@ -1619,6 +1675,8 @@ class Room {
   view(i) {
     const me = this.seats[i];
     const over = this.phase === 'over';
+    // 德麻：提示 (ℹ) 開啟時才幫玩家挑公牌；沒開就由玩家自己選
+    const pubBest = !this.pub || !me ? [] : this.manualPub(i) ? this.pubSelOf(i) : me.ws && me.ws.eye ? this.pubBest(i) : [];
     const v = {
       type: 'state', room: this.id, title: this.title || `第 ${this.id} 桌`, variant: this.variant, you: i, state: this.state, host: this.host(),
       scores: this.scores, dealer: this.dealer, streak: this.streak, round: this.round,
@@ -1634,7 +1692,7 @@ class Room {
         }),
       } : null,
       // 德麻公牌：已發出的公牌，best = 自動挑出的台數最高 3 張 (索引)，其餘暗掉
-      pub: this.pub && this.seats[i] ? { tiles: this.pub.slice(), best: this.pubBest(i), use: PUB_USE } : null,
+      pub: this.pub && this.seats[i] ? { tiles: this.pub.slice(), best: pubBest, manual: !!(this.pub && me && this.manualPub(i)), use: PUB_USE } : null,
       handDice: this.handDice || null,
       last: this.last, deadline: this.deadline, handNo: this.handNo, chat: this.chat.slice(-30),
       result: this.result, swapLeft: this.phase.startsWith('swap') ? MAX_SWAPS - this.swapsDone : 0, swapMax: MAX_SWAPS, base: BASE, taiValue: TAI_VALUE,
@@ -1661,7 +1719,7 @@ class Room {
       v.hand = sortTiles([...hand, ...taken]);
       // 德麻：公牌直接排進手牌 [牌, 0 手牌 / 1 暗掉的公牌 / 2 亮起的公牌, 公牌編號]，公牌不在 hand，所以不能打出
       if (this.pub && this.pub.length) {
-        const best = new Set(this.pubBest(i));
+        const best = new Set(pubBest);
         const items = v.hand.map((t) => [t, 0, -1]);
         this.pub.forEach((t, k) => items.push([t, best.has(k) ? 2 : 1, k]));
         v.handFull = items.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
@@ -1862,7 +1920,20 @@ wss.on('connection', (ws) => {
     if (!ws.user) return;
 
     // 牌面提示 (ℹ️) 開關：只在 check 模式下，自動取牌才會用 checkPicks
-    if (msg.type === 'eye') { ws.eye = !!msg.on; return; }
+    if (msg.type === 'eye') {
+      const was = !!ws.eye;
+      ws.eye = !!msg.on;
+      const rm = ws.ctx && ws.ctx.room;
+      if (was !== ws.eye && rm && rm.pub) { // 德麻：提示開關會改變公牌亮起、能不能胡
+        if (!ws.ctx.spectator) rm.refreshHuOpts(ws.ctx.seat);
+        rm.broadcast();
+      }
+      return;
+    }
+    if (msg.type === 'pubsel') { // 德麻：玩家自己選的 3 張公牌
+      if (ws.ctx && ws.ctx.room && !ws.ctx.spectator) ws.ctx.room.setPubSel(ws.ctx.seat, msg.sel);
+      return;
+    }
 
     // 個人化頁面：下載打牌習慣 (md = 附 AI 分析指示的檔案，json = 原始資料)；只能下載自己登入帳號的紀錄
     if (msg.type === 'habitExport') {

@@ -1173,13 +1173,23 @@ function renderGame() {
   let realIdx = 0;
   (S.handFull || (S.hand || []).map((t) => [t, 0, -1])).forEach(([t, p, pk]) => {
     if (!p) { addTile(t, tingable(t) + locked + migiDim(t) + swapped(t) + (forbid.has(t) ? ' forbid' : ''), realIdx++); return; }
-    // 選聽／MIGI／眼牌時，公牌不能打，所以不亮起
+    // 一開始亮著 3 張。提示 (ℹ) 開啟：電腦挑；沒開：玩家自己選，最多 3 張
+    // 選聽／MIGI／眼牌時公牌不能打，所以不亮起
     const choosing = tingChoice || yanChoice || migiChoice === 'yes' || (inTing && myTurn);
-    const e = tileEl(t, 'pub ' + (p === 2 && !choosing ? 'lit' : 'dim'));
+    const on = p === 2;
+    const e = tileEl(t, 'pub ' + (on && !choosing ? 'lit' : 'dim'));
     e.dataset.pk = pk;
-    e.title = `公牌 ${tileName(t)}${p === 2 ? '' : '（未使用）'}`;
+    e.title = `公牌 ${tileName(t)}${on ? '' : '（未使用）'}`;
     e.appendChild(Object.assign(document.createElement('span'), { className: 'pub-mark', textContent: '公' }));
-    e.onclick = () => toast('公牌不能打，不能吃碰槓');
+    e.onclick = () => {
+      if (choosing) return toast('公牌不能打，不能吃碰槓');
+      if (isSpectator) return;
+      if (!S.pub.manual) return toast('提示開啟中，公牌由電腦挑選；關閉提示後可自己選 3 張');
+      // 亮著的點一下取消；暗著的點了，已經選滿 3 張就提示只能選三張 (S.pub.best 依選擇順序排列)
+      if (on) return send({ type: 'pubsel', sel: S.pub.best.filter((x) => x !== pk) });
+      if (S.pub.best.length >= 3) return toast('只能選三張公牌（要換就先點亮著的公牌取消）');
+      send({ type: 'pubsel', sel: [...S.pub.best, pk] });
+    };
     hand.appendChild(e);
   });
   if (S.drawn != null) addTile(S.drawn, 'drawn' + tingable(S.drawn) + migiDim(S.drawn) + swapped(S.drawn), 'drawn');
@@ -1527,6 +1537,9 @@ function renderActionsInto(box) {
     const a = S.actions;
     // 可以自摸時，只顯示自摸按鈕 (不顯示 MIGI、暗槓、加槓)
     // 可以自摸時，一樣顯示五個按鈕，「胡」改成「自摸」；不胡就直接打牌，所以「過」不能按
+    if (a.huAny && !a.hu) {
+      box.appendChild(Object.assign(document.createElement('span'), { className: 'hint', textContent: '可以自摸，但公牌沒選對：請選出能胡的 3 張公牌' }));
+    }
     if (a.hu) {
       const row = document.createElement('div');
       row.className = 'claimbtns';
@@ -1660,7 +1673,7 @@ function renderActionsInto(box) {
       round('胡', 'hu', !!o.hu, () => done({ type: 'hu' }));
     }
     // 可以胡別人的牌時，不胡就是「過水」
-    round(o.hu ? '過水' : '過', 'pass' + (o.hu ? ' guoshui' : ''), !o.forced, () => done({ type: 'pass' }));
+    round(o.hu || o.huAny ? '過水' : '過', 'pass' + (o.hu || o.huAny ? ' guoshui' : ''), !o.forced, () => done({ type: 'pass' }));
     if (hint) {
       const b = row.querySelector('button.rbtn.' + hint.type);
       if (b) b.classList.add('rec');
@@ -1671,6 +1684,7 @@ function renderActionsInto(box) {
       box.appendChild(row);
       box.appendChild(tip);
     } else box.appendChild(row);
+    if (o.huAny) box.appendChild(Object.assign(document.createElement('span'), { className: 'hint', textContent: '可以胡，但公牌沒選對：請選出能胡的 3 張公牌，超時就過水' }));
     if (o.forced) box.appendChild(Object.assign(document.createElement('span'), { className: 'hint', textContent: '已眼牌／MIGI，必須胡牌' }));
   } else if (S.phase === 'claim' && S.claim && S.claim.resp) {
     box.innerHTML = '<span class="hint">已選擇，等待其他玩家…</span>';
