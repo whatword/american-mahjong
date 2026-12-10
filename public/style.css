@@ -3469,3 +3469,119 @@ button.roomadd:hover {
 .pager:empty { display: none; }
 .pager .pageinfo { font-size: 13px; opacity: 0.8; }
 .pager button:disabled { opacity: 0.4; cursor: default; }
+
+/* ---------- 揪團布告欄 ---------- */
+button.bulletinBtn {
+  background: #ffe27a;
+  color: #3a2a00;
+  font-weight: bold;
+  border: 1px solid #f4c542;
+  border-radius: 8px;
+  padding: 6px 12px;
+  margin-right: 6px;
+  cursor: pointer;
+  box-shadow: 0 0 10px #f4c54288;
+}
+button.bulletinBtn:hover {
+  background: #fff1b0;
+}
+#bulletinMask {
+  position: fixed;
+  inset: 0;
+  background: #0008;
+  z-index: 60;
+}
+#bulletinDrawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(380px, 100vw);
+  background: #0d3b28;
+  border-left: 1px solid #f4c54255;
+  box-shadow: -8px 0 30px #000a;
+  z-index: 61;
+  display: flex;
+  flex-direction: column;
+  padding: 14px;
+  gap: 10px;
+  animation: bd-slide .2s ease-out;
+}
+@keyframes bd-slide {
+  from { transform: translateX(100%); }
+  to { transform: none; }
+}
+#bulletinDrawer.hidden,
+#bulletinMask.hidden {
+  display: none;
+}
+#bulletinDrawer .bhead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+#bulletinDrawer h3 {
+  margin: 0;
+  color: #f4c542;
+}
+#bulletinForm,
+form.breply {
+  display: flex;
+  gap: 6px;
+}
+#bulletinForm input,
+form.breply input {
+  flex: 1;
+  min-width: 0;
+}
+#bulletinList {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.bpost {
+  background: #0a2e1f;
+  border: 1px solid #f4c54233;
+  border-radius: 10px;
+  padding: 10px;
+}
+.bpost.closed {
+  opacity: 0.55;
+}
+.bpost .bmeta {
+  font-size: 12px;
+  opacity: 0.8;
+}
+.bpost .btext {
+  font-size: 16px;
+  margin: 4px 0 8px;
+  word-break: break-word;
+}
+.bpost .bacts {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+button.bplus {
+  background: transparent;
+  color: #f4c542;
+  border: 1px solid #f4c542;
+  border-radius: 8px;
+  padding: 3px 10px;
+  cursor: pointer;
+}
+button.bplus.on {
+  background: #f4c542;
+  color: #3a2a00;
+  font-weight: bold;
+}
+.breplies {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+  font-size: 14px;
+  word-break: break-word;
+}

@@ -258,11 +258,75 @@ $('loginForm').onsubmit = (e) => {
 $('logoutBtn').onclick = $('profileLogout').onclick = () => {
   localStorage.removeItem('mj_email');
   me = null;
+  setBulletinOpen(false);
+  bulletin = { posts: [], openCount: 0 };
   profileOpen = false;
   if (ws) { ws.onclose = null; ws.close(); }
   show('login');
 };
 
+/* ---------- 揪團布告欄 ---------- */
+let bulletin = { posts: [], openCount: 0 };
+function bulletinOpen() { return !$('bulletinDrawer').classList.contains('hidden'); }
+function setBulletinOpen(on) {
+  $('bulletinDrawer').classList.toggle('hidden', !on);
+  $('bulletinMask').classList.toggle('hidden', !on);
+  if (on) { renderBulletin(); $('bulletinInput').focus(); }
+}
+function timeAgo(ts) {
+  const m = Math.floor((Date.now() - ts) / 60000);
+  return m < 1 ? '剛剛' : m < 60 ? `${m} 分鐘前` : `${Math.floor(m / 60)} 小時前`;
+}
+function renderBulletin() {
+  document.querySelectorAll('.bulletinBtn').forEach((b) => { b.textContent = `📢 揪團布告欄 (${bulletin.openCount})`; });
+  if (!bulletinOpen()) return;
+  const list = $('bulletinList');
+  // 重畫前記住每則留言框的內容與焦點，避免別人留言時打到一半的字被清掉
+  const drafts = {};
+  list.querySelectorAll('form.breply').forEach((f) => { drafts[f.dataset.id] = f.querySelector('input').value; });
+  const focused = document.activeElement && document.activeElement.closest && document.activeElement.closest('form.breply');
+  const focusId = focused ? focused.dataset.id : null;
+  list.innerHTML = '';
+  if (!bulletin.posts.length) list.innerHTML = '<p class="hint">還沒有人發文，來揪第一團吧！</p>';
+  for (const p of bulletin.posts) {
+    const el = document.createElement('div');
+    el.className = 'bpost' + (p.open ? '' : ' closed');
+    const reps = p.replies.map((r) => `<li><b>${escapeHtml(r.name)}</b>：${escapeHtml(r.text)}</li>`).join('');
+    el.innerHTML = `<div class="bmeta"><b>${escapeHtml(p.name)}</b> · ${timeAgo(p.ts)}${p.open ? '' : ' · <em>已結束</em>'}</div>
+      <div class="btext">${escapeHtml(p.text)}</div>
+      <div class="bacts">${p.open ? `<button type="button" class="bplus${p.iPlus ? ' on' : ''}">＋1 要的 (${p.plus})</button>` : `<span class="hint">${p.plus} 人要</span>`}${p.open && p.mine ? '<button type="button" class="ghost small bend">結束徵人</button>' : ''}</div>
+      ${reps ? `<ul class="breplies">${reps}</ul>` : ''}
+      ${p.open ? `<form class="breply" data-id="${p.id}"><input maxlength="50" placeholder="留言..." autocomplete="off"><button>送出</button></form>` : ''}`;
+    const plus = el.querySelector('.bplus');
+    if (plus) plus.onclick = () => send({ type: 'bulletinReply', id: p.id, plus: true });
+    const end = el.querySelector('.bend');
+    if (end) end.onclick = () => send({ type: 'bulletinClose', id: p.id });
+    const f = el.querySelector('form.breply');
+    if (f) {
+      const inp = f.querySelector('input');
+      if (drafts[p.id]) inp.value = drafts[p.id];
+      f.onsubmit = (e) => {
+        e.preventDefault();
+        const text = inp.value.trim();
+        if (!text) return;
+        inp.value = '';
+        send({ type: 'bulletinReply', id: p.id, text });
+      };
+    }
+    list.appendChild(el);
+  }
+  if (focusId) { const i = list.querySelector(`form.breply[data-id="${focusId}"] input`); if (i) i.focus(); }
+}
+document.querySelectorAll('.bulletinBtn').forEach((b) => { b.onclick = () => setBulletinOpen(true); });
+$('bulletinClose').onclick = $('bulletinMask').onclick = () => setBulletinOpen(false);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && bulletinOpen()) setBulletinOpen(false); });
+$('bulletinForm').onsubmit = (e) => {
+  e.preventDefault();
+  const text = $('bulletinInput').value.trim();
+  if (!text) return;
+  $('bulletinInput').value = '';
+  send({ type: 'bulletinPost', text });
+};
 function connect(name, email) {
   if (ws) { ws.onclose = null; ws.close(); }
   kicked = false;
@@ -280,6 +344,8 @@ function connect(name, email) {
       localStorage.setItem('mj_name', me.name);
       localStorage.setItem('mj_email', me.email);
       $('loginBtn').disabled = false;
+    } else if (m.type === 'bulletin') {
+      bulletin = m; renderBulletin();
     } else if (m.type === 'loginError') {
       $('loginErr').textContent = m.text;
       $('loginBtn').disabled = false;

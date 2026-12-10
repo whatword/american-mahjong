@@ -7,6 +7,7 @@ const G = require('./game');
 const AI = require('./ai');
 const Stats = require('./stats');
 const Habits = require('./habits');
+const Bulletin = require('./bulletin');
 
 const PORT = process.env.PORT || 3000;
 const BASE = 50; // 底錢
@@ -1844,6 +1845,8 @@ function hallList(email) {
   }));
 }
 
+function sendBulletin(ws) { send(ws, { type: 'bulletin', ...Bulletin.view(ws.user.email) }); }
+function bulletinChanged() { for (const c of wss.clients) if (c.user) sendBulletin(c); }
 function sendHall(ws) {
   send(ws, { type: 'hall', rooms: hallList(ws.user.email), max: MAX_ROOMS, me: ws.user, board: Stats.board(ws.user.email), taiBoard: Stats.taiLeaderboard(ws.user.email),
     variantBoards: Object.fromEntries(VARIANTS.map((v) => [v, { board: Stats.board(ws.user.email, v), taiBoard: Stats.taiLeaderboard(ws.user.email, v) }])), achievements: Stats.ACHIEVEMENTS });
@@ -1916,6 +1919,7 @@ wss.on('connection', (ws) => {
       ws.check = msg.check === 'auto';
       Stats.rename(email, name); // 計分板顯示這個 email 最新登入的暱稱
       send(ws, { type: 'loggedIn', me: ws.user, version: assetVersion() });
+      sendBulletin(ws);
       return sendHall(ws);
     }
     if (!ws.user) return;
@@ -1936,6 +1940,14 @@ wss.on('connection', (ws) => {
       return;
     }
 
+    // 揪團布告欄 (大廳與個人頁面使用)
+    if (msg.type === 'bulletinPost' || msg.type === 'bulletinReply' || msg.type === 'bulletinClose') {
+      const done = msg.type === 'bulletinPost' ? Bulletin.add(ws.user, msg.text)
+        : msg.type === 'bulletinReply' ? Bulletin.reply(ws.user, msg.id, msg.text, !!msg.plus)
+          : Bulletin.close(ws.user, msg.id);
+      if (!done) return send(ws, { type: 'toast', text: '無法送出（內容空白、已結束或沒有權限）' });
+      return bulletinChanged();
+    }
     // 個人化頁面：下載打牌習慣 (md = 附 AI 分析指示的檔案，json = 原始資料)；只能下載自己登入帳號的紀錄
     if (msg.type === 'habitExport') {
       const fmt = msg.fmt === 'json' ? 'json' : 'md';

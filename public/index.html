@@ -26,7 +26,7 @@
 <div id="hall" class="panel wide hidden">
   <div class="hallhead">
     <h2><button type="button" id="hallTitle" class="navlink" title="回到大廳">🀄 麻將大廳</button></h2>
-    <div><button type="button" id="hallMe" class="navlink" title="前往玩家頁面"></button> <button id="logoutBtn" class="ghost">登出</button></div>
+    <div><button type="button" class="bulletinBtn" title="揪團布告欄">📢 揪團布告欄 (0)</button> <button type="button" id="hallMe" class="navlink" title="前往玩家頁面"></button> <button id="logoutBtn" class="ghost">登出</button></div>
   </div>
   <div id="folderTabs" class="folder-tabs" role="tablist" aria-label="麻將種類">
     <button type="button" class="ftab active" role="tab" data-variant="american">🗽 美國麻將</button>
@@ -65,7 +65,7 @@
 <div id="profile" class="panel wide hidden">
   <div class="hallhead">
     <h2><button type="button" id="profileHall" class="navlink" title="回到大廳">🀄 麻將大廳</button></h2>
-    <div><button type="button" id="profileMe" class="navlink current" aria-current="page"></button> <button id="profileLogout" class="ghost">登出</button></div>
+    <div><button type="button" class="bulletinBtn" title="揪團布告欄">📢 揪團布告欄 (0)</button> <button type="button" id="profileMe" class="navlink current" aria-current="page"></button> <button id="profileLogout" class="ghost">登出</button></div>
   </div>
   <div class="boardsec">
     <div class="tabs" role="tablist">
@@ -165,6 +165,12 @@
   </div>
   <div id="resultModal" class="hidden"></div>
 </div>
+<div id="bulletinMask" class="hidden"></div>
+<aside id="bulletinDrawer" class="hidden" aria-label="揪團布告欄">
+  <div class="bhead"><h3>📢 揪團布告欄</h3><button id="bulletinClose" class="ghost small" type="button">✕ 關閉</button></div>
+  <form id="bulletinForm"><input id="bulletinInput" maxlength="100" placeholder="例如：晚上十點打美麻 要的++" autocomplete="off"><button>發布</button></form>
+  <div id="bulletinList"></div>
+</aside>
 <script src="client.js"></script>
 </body>
 </html>
