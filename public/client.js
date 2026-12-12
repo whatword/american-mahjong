@@ -232,7 +232,6 @@ function patchChildren(parent, nodes) {
   for (let k = nodes.length; k < old.length; k++) old[k].remove();
 }
 
-const CHECK = new URLSearchParams(location.search).get('check') === 'auto'; // check
 function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
 
 // ---------- 登入 ----------
@@ -333,7 +332,7 @@ function connect(name, email) {
   $('loginBtn').disabled = true;
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   ws = new WebSocket(`${proto}://${location.host}`);
-  ws.onopen = () => { send({ type: 'login', name, email, check: CHECK ? 'auto' : undefined }); if (eyeOn) send({ type: 'eye', on: true }); };
+  ws.onopen = () => { send({ type: 'login', name, email }); if (eyeOn) send({ type: 'eye', on: true }); };
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
     if (m.type === 'loggedIn') {
@@ -1185,8 +1184,7 @@ function renderGame() {
   }
   if (!myTurn || !eyeOn) askedKey = null;
   const recMarked = { done: false };
-  // check
-  const swapHint = CHECK && eyeOn && swapMode && S.swapHint ? S.swapHint : null;
+  const swapHint = eyeOn && swapMode && S.swapHint ? S.swapHint : null;
   const swapRec = swapHint && (S.phase === 'swapSelect' || swapHint.swap) ? { left: swapHint.tiles.reduce((m, t) => ((m[t] = (m[t] || 0) + 1), m), {}) } : null;
   if (!isSpectator && !S.seats[me].bot) {
     const tg = document.createElement('button');
@@ -1594,9 +1592,8 @@ function claimRelated() {
   (o.chi || []).forEach((p) => p.forEach((t) => set.add(t)));
   return set.size ? set : null;
 }
-// check
 function swapTip(box, row) {
-  const h = CHECK && eyeOn ? S.swapHint : null;
+  const h = eyeOn ? S.swapHint : null;
   if (!h) return;
   const names = h.tiles.map(tileName).join(' ');
   const text = S.phase === 'swapAsk' ? (h.swap ? `推薦：換（蓋 ${names}）` : '推薦：不換') : `推薦蓋：${names}`;
@@ -1739,8 +1736,7 @@ function renderActionsInto(box) {
         if (kongs.length === 1) doKong(kongs[0]);
         else { kongPick = !kongPick; tingChoice = false; yanChoice = false; renderGame(); }
       } : null, kongPick);
-      // check：推薦要不要槓
-      const kh = CHECK && eyeOn ? S.kongHint : null;
+      const kh = eyeOn ? S.kongHint : null;
       if (kh && kh.type !== 'pass' && kongBtn) kongBtn.classList.add('rec');
       roundBtn(row, '聽', 'ting', tingList.length > 0 || inTing, () => {
         if (inTing) {
@@ -1789,8 +1785,7 @@ function renderActionsInto(box) {
     const lt = S.last.tile;
     const chi = o.chi || [];
     const done = (msg) => { claimPick = null; send(msg); };
-    // check
-    const hint = CHECK && eyeOn ? S.claim.hint : null;
+    const hint = eyeOn ? S.claim.hint : null;
     // 五個圓形按鈕：可以做的亮起來，不能做的灰掉不能點
     const row = document.createElement('div');
     row.className = 'claimbtns';

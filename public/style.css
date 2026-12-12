@@ -3152,7 +3152,7 @@ button.danger {
   text-align: center;
 }
 
-/* check */
+/* 推薦高亮 */
 #actions button.rbtn.rec,
 #actions .chiopt.rec { box-shadow: 0 0 0 3px #ffd24d, 0 0 14px #ffd24d !important; }
 #actions .rec-tip { color: #ffd24d; }
@@ -3316,7 +3316,7 @@ canvas.fly3d {
   display: none;
 }
 
-/* 操作區的提示文字一律隱藏 (check 模式的推薦文字除外) */
+/* 操作區的提示文字一律隱藏 (推薦文字除外) */
 #actions .hint:not(.rec-tip),
 #stateHint {
   display: none !important;

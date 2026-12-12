@@ -680,36 +680,8 @@ class Room {
     return forced ? FORCED_PICK_MS : PICK_MS;
   }
 
-  // check
-  checkPicks(i) {
-    const s = this.seats[i];
-    const slots = [];
-    for (let p = 0; p < 4; p++) {
-      if (p === i) continue;
-      const opts = [];
-      this.seats[p].cover.forEach((t, k) => { if (t !== null) opts.push({ p, k, t }); });
-      slots.push(opts);
-    }
-    const unseen = AI.unseenCounts(this, i);
-    const mc = s.melds.length;
-    let best = null;
-    for (const a of slots[0]) for (const b of slots[1]) for (const c of slots[2]) {
-      const hand = s.hand.concat([a.t, b.t, c.t]);
-      const sh = AI.handShanten(hand, mc);
-      if (best && sh > best.sh) continue;
-      let uk = 0;
-      for (let t = 0; t < 34; t++) if (unseen[t] > 0 && AI.handShanten(hand.concat(t), mc) < sh) uk += unseen[t];
-      if (!best || sh < best.sh || uk > best.uk) best = { sh, uk, picks: { [a.p]: a.k, [b.p]: b.k, [c.p]: c.k } };
-    }
-    return best && best.picks;
-  }
   autoPick(i) {
     if (this.phase !== 'swapPick' || this.turn !== i) return;
-    const cs = this.seats[i];
-    if (cs && !cs.bot && cs.ws && cs.ws.check && cs.ws.eye) {
-      const cp = this.checkPicks(i);
-      if (cp) return this.doPick(i, cp);
-    }
     const picks = {};
     for (let p = 0; p < 4; p++) {
       if (p === i) continue;
@@ -1730,8 +1702,8 @@ class Room {
       v.myCover = me.cover ? me.cover.filter((t) => t !== null) : [];
       v.drawn = drawn;
       if (this.phase === 'discard' && this.turn === i) v.actions = this.selfActions(i);
-      // check：自己回合可以槓 (暗槓、加槓) 時，推薦要不要槓
-      if (me.ws && me.ws.check && v.actions && (v.actions.angang.length || v.actions.jiagang.length) && !v.actions.hu && !v.actions.locked) {
+      // 自己回合可以槓 (暗槓、加槓) 時，推薦要不要槓
+      if (me.ws && me.ws.eye && v.actions && (v.actions.angang.length || v.actions.jiagang.length) && !v.actions.hu && !v.actions.locked) {
         const key = `${this.handNo}|${me.hand.join(',')}|${me.drawn}|${me.melds.length}|${v.actions.angang}|${v.actions.jiagang}`;
         if (!this.kongHintCache) this.kongHintCache = {};
         if (!this.kongHintCache[i] || this.kongHintCache[i].key !== key) {
@@ -1746,28 +1718,26 @@ class Room {
         ? this.seats.filter((s, p) => p !== i && s && (s.yan || s.migi) && s.viewSeat === i).map((s) => s.name)
         : [];
       if (this.phase === 'migiAsk') { v.migiAsk = this.migiPending.has(i); v.waiting = [...this.migiPending]; }
-      // check
       const swapTurn = (this.phase === 'swapAsk' && i === this.dealer && this.swapsDone < MAX_SWAPS) || (this.phase === 'swapSelect' && !me.confirmed);
-      if (me.ws && me.ws.check && swapTurn) {
+      if (me.ws && me.ws.eye && swapTurn) {
         const key = `${this.handNo}|${this.phase}|${this.swapsDone}|${me.hand.join(',')}|${this.seats.map((x) => (x.confirmed ? 1 : 0)).join('')}`;
         if (!this.swapHintCache) this.swapHintCache = {};
         if (!this.swapHintCache[i] || this.swapHintCache[i].key !== key) {
           let hint = null;
-          try { hint = AI.recommendSwap(this, i); } catch (e) { console.error('換牌推薦失敗', e.message); }
+          try { hint = { swap: AI.decideSwap(this, i), tiles: AI.chooseWorst(this, i, 3) }; } catch (e) { console.error('換牌推薦失敗', e.message); }
           this.swapHintCache[i] = { key, hint };
         }
         v.swapHint = this.swapHintCache[i].hint;
       }
       if (this.phase === 'claim' && this.claims && this.claims[i]) {
         v.claim = { opts: this.claims[i].opts, resp: this.claims[i].resp && this.claims[i].resp.type };
-        // check
-        if (me.ws && me.ws.check && !this.claims[i].resp && this.last) {
+        if (me.ws && me.ws.eye && !this.claims[i].resp && this.last) {
           // 同一個叫牌狀態只算一次 (廣播很頻繁)
           const key = `${this.handNo}|${this.last.from}|${this.last.tile}|${me.hand.join(',')}|${this.seats.reduce((n, x) => n + x.discards.length + x.melds.length, 0)}`;
           if (!this.hintCache) this.hintCache = {};
           if (!this.hintCache[i] || this.hintCache[i].key !== key) {
             let hint = null;
-            try { hint = AI.recommendClaim(this, i, this.claims[i].opts, this.last.tile); } catch (e) { console.error('叫牌推薦失敗', e.message); }
+            try { hint = AI.decideClaim(this, i, this.claims[i].opts, this.last.tile); } catch (e) { console.error('叫牌推薦失敗', e.message); }
             this.hintCache[i] = { key, hint };
           }
           v.claim.hint = this.hintCache[i].hint;
@@ -1916,7 +1886,6 @@ wss.on('connection', (ws) => {
         if (c !== ws && c.user && c.user.email === email) { send(c, { type: 'kicked' }); c.close(); }
       }
       ws.user = { name, email };
-      ws.check = msg.check === 'auto';
       Stats.rename(email, name); // 計分板顯示這個 email 最新登入的暱稱
       send(ws, { type: 'loggedIn', me: ws.user, version: assetVersion() });
       sendBulletin(ws);
@@ -1924,13 +1893,13 @@ wss.on('connection', (ws) => {
     }
     if (!ws.user) return;
 
-    // 牌面提示 (ℹ️) 開關：只在 check 模式下，自動取牌才會用 checkPicks
+    // 牌面提示 (ℹ️) 開關
     if (msg.type === 'eye') {
       const was = !!ws.eye;
       ws.eye = !!msg.on;
       const rm = ws.ctx && ws.ctx.room;
-      if (was !== ws.eye && rm && rm.pub) { // 德麻：提示開關會改變公牌亮起、能不能胡
-        if (!ws.ctx.spectator) rm.refreshHuOpts(ws.ctx.seat);
+      if (was !== ws.eye && rm) { // 提示開關會改變推薦 (換牌、叫牌、槓) 與德麻的公牌亮起、能不能胡
+        if (rm.pub && !ws.ctx.spectator) rm.refreshHuOpts(ws.ctx.seat);
         rm.broadcast();
       }
       return;
@@ -2042,10 +2011,8 @@ wss.on('connection', (ws) => {
         if (room.phase !== 'discard' || room.turn !== seat) break;
         const allowed = [...new Set(room.allowedDiscards(seat))];
         const s = room.seats[seat];
-        // check
-        const omni = ws.check && !s.migi && !s.yan ? AI.chooseDiscardOmni(room, seat, allowed) : null;
-        const tile = omni ? omni.tile : s.migi || s.yan ? s.drawn : AI.chooseDiscard(room, seat, allowed).tile;
-        const adv = omni || AI.adviseTiles(room, seat, allowed);
+        const tile = s.migi || s.yan ? s.drawn : AI.chooseDiscard(room, seat, allowed).tile;
+        const adv = AI.adviseTiles(room, seat, allowed);
         send(ws, { type: 'recommend', tile, danger: adv.danger, safe: adv.safe, key: msg.key });
         break;
       }
